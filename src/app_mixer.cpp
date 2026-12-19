@@ -190,7 +190,8 @@ void App::mixer(ImVec2 size) {
         ImGui::TextUnformatted("Play along with a recording");
         ImGui::PopFont();
         ImGui::PushTextWrapPos(0);
-        ImGui::TextDisabled("%s", plat_->CanPickAudio() ? "The song itself, from an MP3, WAV, FLAC or Ogg file: add one, or drop it on the window."
+        ImGui::TextDisabled("%s", plat_->CanPickAudio() ? (touch_ ? "The song itself, from an MP3, WAV, FLAC or Ogg file: add one."
+                                                                  : "The song itself, from an MP3, WAV, FLAC or Ogg file: add one, or drop it on the window.")
                                                          : "The song itself, from an MP3, WAV, FLAC or Ogg file: drop one on the window.");
         ImGui::PopTextWrapPos();
         if (plat_->CanPickAudio() && ImGui::Button("Add a recording")) addRecordingClicked();

@@ -234,6 +234,7 @@ public:
         return false;  // it comes back through the main loop
     }
     bool PicksLater() override { return true; }
+    bool TouchFirst() override { return true; }
     bool CanPickAudio() override { return true; }
     bool PickAudio(std::string&) override {
         pick(true);

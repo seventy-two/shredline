@@ -162,7 +162,7 @@ void App::toolbar() {
     if (iconButton("##open", Icon::Open, false, "Open a tab (Ctrl+O)")) openRequested_ = true;
     if (!compact_) {
         ImGui::SameLine();
-        if (iconButton("##save", Icon::Save, false, "Save as .gp (Ctrl+S)", loaded_ && modified())) save();
+        if (!plat_->TouchFirst() && iconButton("##save", Icon::Save, false, "Save as .gp (Ctrl+S)", loaded_ && modified())) save();
     }
     // The shown track's tuning, beside the position.
     std::string tuneBar;
@@ -461,25 +461,29 @@ void App::toolbar() {
     }
     ImGui::SameLine();
     if (iconButton("##mixer", Icon::Mixer, state_.mixerOpen, "Mixer", loaded_)) state_.mixerOpen = !state_.mixerOpen;
-    group(110);
-    if (iconButton("##edit", Icon::Edit, editMode_, "Edit (E): fix frets, strings and rhythm", loaded_)) {
-        editMode_ = !editMode_;
-        if (editMode_) {
-            ClampCaret(score_, caret_);
-            setHighway(false);
+    if (!plat_->TouchFirst()) {
+        group(110);
+        if (iconButton("##edit", Icon::Edit, editMode_, "Edit (E): fix frets, strings and rhythm", loaded_)) {
+            editMode_ = !editMode_;
+            if (editMode_) {
+                ClampCaret(score_, caret_);
+                setHighway(false);
+            }
         }
-    }
-    ImGui::SameLine();
-    if (iconButton("##undo", Icon::Undo, false, "Undo (Ctrl+Z)", hist_.CanUndo())) {
-        if (hist_.Undo(score_, caret_)) afterEdit();
-    }
-    ImGui::SameLine();
-    if (iconButton("##redo", Icon::Redo, false, "Redo (Ctrl+Y)", hist_.CanRedo())) {
-        if (hist_.Redo(score_, caret_)) afterEdit();
+        ImGui::SameLine();
+        if (iconButton("##undo", Icon::Undo, false, "Undo (Ctrl+Z)", hist_.CanUndo())) {
+            if (hist_.Undo(score_, caret_)) afterEdit();
+        }
+        ImGui::SameLine();
+        if (iconButton("##redo", Icon::Redo, false, "Redo (Ctrl+Y)", hist_.CanRedo())) {
+            if (hist_.Redo(score_, caret_)) afterEdit();
+        }
     }
     // Right-hand side of the first row: settings, theme and help, and in
     // the browser the desktop app to download.
-    float right = o.x + w - 10 * k - 32 * k * 3 - 4 * k * 2;
+    // (On a touch screen there's no shortcuts sheet: two, not three.)
+    const int rightIcons = touch_ ? 2 : 3;
+    float right = o.x + w - 10 * k - 32 * k * float(rightIcons) - 4 * k * float(rightIcons - 1);
     if (const std::string dlFor = plat_->Download(); !dlFor.empty() && loaded_) {
         ImGui::SameLine();
         ImGui::SetCursorScreenPos(ImVec2(right - 36 * k - 6 * k, o.y + (h - 32 * k) / 2));
@@ -493,8 +497,10 @@ void App::toolbar() {
     ImGui::SetCursorScreenPos(ImVec2(right, o.y + (h - 32 * k) / 2));
     const char* themeTip = state_.theme == Theme::Dark ? "Theme: dark (Ctrl+T)" : state_.theme == Theme::Oled ? "Theme: OLED black (Ctrl+T)" : "Theme: light (Ctrl+T)";
     if (iconButton("##theme", Icon::Theme, false, themeTip)) state_.theme = NextTheme(state_.theme);
-    ImGui::SetCursorScreenPos(ImVec2(right + 36 * k, o.y + (h - 32 * k) / 2));
-    if (iconButton("##help", Icon::Help, false, "Keyboard shortcuts (F1)")) helpRequested_ = true;
+    if (!touch_) {
+        ImGui::SetCursorScreenPos(ImVec2(right + 36 * k, o.y + (h - 32 * k) / 2));
+        if (iconButton("##help", Icon::Help, false, "Keyboard shortcuts (F1)")) helpRequested_ = true;
+    }
     ImGui::PopStyleVar();
     float total = h * float(rows);
     dl->AddLine(ImVec2(o.x, o.y + total - 1), ImVec2(o.x + w, o.y + total - 1), U32(p.border), 1);
@@ -515,7 +521,7 @@ void App::moreMenu() {
     auto item = [&](const char* label, bool on = false, bool enabled = true) {
         return ImGui::Selectable(label, on, enabled ? 0 : ImGuiSelectableFlags_Disabled, row);
     };
-    if (item("Save as .gp", false, loaded_ && modified())) save();
+    if (!plat_->TouchFirst() && item("Save as .gp", false, loaded_ && modified())) save();
     if (item("Stop", false, loaded_)) stop();
     if (item("Count in a bar first", state_.countIn)) {
         state_.countIn = !state_.countIn;
@@ -542,22 +548,24 @@ void App::moreMenu() {
         layoutDirty_ = true;
     }
     if (item("Mixer", state_.mixerOpen, loaded_)) state_.mixerOpen = !state_.mixerOpen;
-    if (item("Edit", editMode_, loaded_)) {
-        editMode_ = !editMode_;
-        if (editMode_) {
-            ClampCaret(score_, caret_);
-            setHighway(false);
+    if (!plat_->TouchFirst()) {
+        if (item("Edit", editMode_, loaded_)) {
+            editMode_ = !editMode_;
+            if (editMode_) {
+                ClampCaret(score_, caret_);
+                setHighway(false);
+            }
         }
+        if (item("Undo", false, hist_.CanUndo()) && hist_.Undo(score_, caret_)) afterEdit();
+        if (item("Redo", false, hist_.CanRedo()) && hist_.Redo(score_, caret_)) afterEdit();
     }
-    if (item("Undo", false, hist_.CanUndo()) && hist_.Undo(score_, caret_)) afterEdit();
-    if (item("Redo", false, hist_.CanRedo()) && hist_.Redo(score_, caret_)) afterEdit();
     ImGui::Separator();
     if (item("Settings")) settingsRequested_ = true;
     {
         const char* now = state_.theme == Theme::Dark ? "Theme: dark" : state_.theme == Theme::Oled ? "Theme: OLED black" : "Theme: light";
         if (ImGui::Selectable(now, false, ImGuiSelectableFlags_NoAutoClosePopups, row)) state_.theme = NextTheme(state_.theme);
     }
-    if (item("Keyboard shortcuts")) helpRequested_ = true;
+    if (!touch_ && item("Keyboard shortcuts")) helpRequested_ = true;
     if (const std::string dlFor = plat_->Download(); !dlFor.empty())
         if (item(("Download Shredline" + downloadText(dlFor)).c_str())) plat_->StartDownload();
     ImGui::EndPopup();

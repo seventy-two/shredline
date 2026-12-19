@@ -609,7 +609,7 @@ void App::Frame() {
     }
     {
         ImGuiIO& io = ImGui::GetIO();
-        touch_ = io.MouseSource == ImGuiMouseSource_TouchScreen;
+        touch_ = io.MouseSource == ImGuiMouseSource_TouchScreen || plat_->TouchFirst();
         const ImVec2 ds = io.DisplaySize;
         compact_ = ds.x < 760 * scale_ || ds.y < 520 * scale_;
     }

@@ -230,7 +230,7 @@ bool App::viewSlider(const char* title, const char* id, float* v, float lo, floa
 
 // aheadSlider is the row that sets how far ahead a view shows.
 void App::aheadSlider(const char* id) {
-    viewSlider("Shows ahead (Ctrl+wheel)", id, &state_.highwayAhead, kAheadMin, kAheadMax);
+    viewSlider(touch_ ? "Shows ahead (pinch)" : "Shows ahead (Ctrl+wheel)", id, &state_.highwayAhead, kAheadMin, kAheadMax);
     ImGui::Text("%.1f s", state_.highwayAhead);
 }
 
@@ -459,7 +459,7 @@ void App::stringsView(ImVec2 size, int track) {
     if (highwayButtons(at, size, {"Notes##hn", "Note names on the notes in place of frets (N)", "View    ##hv", "How far ahead, perspective, strings", "hwview", true})) {
         const float k = scale_;
         if (state_.highwayStyle == HighwayStyle::Scroll) {
-            viewSlider("Scroll speed (Ctrl+wheel)", "##ss", &state_.scrollSpeed, kScrollSpeedMin, kScrollSpeedMax);
+            viewSlider(touch_ ? "Scroll speed (pinch)" : "Scroll speed (Ctrl+wheel)", "##ss", &state_.scrollSpeed, kScrollSpeedMin, kScrollSpeedMax);
             ImGui::Text("%.1f\xC3\x97", state_.scrollSpeed);
         } else {
             aheadSlider("##ha");

@@ -269,7 +269,8 @@ void App::syncWindow() {
         heading("Tap along");
         const bool tapping = tapper_.Active();
         if (!tapping) {
-            note("Tap T, or the Tap button, on the first beat of each bar as the recording plays. A few bars at the start "
+            note(std::string(touch_ ? "Tap the Tap button" : "Tap T, or the Tap button,") +
+                 " on the first beat of each bar as the recording plays. A few bars at the start "
                  "will do for a steady band; tap on through where it speeds up or slows down. Tapping bars again replaces them.");
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("Start at bar");
@@ -291,10 +292,10 @@ void App::syncWindow() {
             ImGui::PushStyleColor(ImGuiCol_Button, Mixed(p.frame, p.accent, 0.35f + 0.65f * flash));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Mixed(p.frame, p.accent, 0.5f + 0.5f * flash));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, p.accent);
-            if (ImGui::Button("Tap (T)", ImVec2(width, 56 * k))) tap();
+            if (ImGui::Button(touch_ ? "Tap##tap" : "Tap (T)##tap", ImVec2(width, 56 * k))) tap();
             ImGui::PopStyleColor(3);
             if (!tapNote_.empty()) note(tapNote_);
-            if (ImGui::Button("Done (Esc or Space)")) {
+            if (ImGui::Button(touch_ ? "Done##tapdone" : "Done (Esc or Space)##tapdone")) {
                 player_.Pause();
                 finishTapping();
             }

@@ -85,6 +85,10 @@ public:
     // PicksLater: PickFile and PickAudio show a picker that answers later
     // (through Drop), not one that waits for the answer.
     virtual bool PicksLater() { return false; }
+    // TouchFirst: a touch screen is the way in (a phone or tablet app),
+    // even before the first touch, and there may be no keyboard: no
+    // keyboard hints, and no editing (which needs one).
+    virtual bool TouchFirst() { return false; }
     virtual bool CanPickAudio() { return false; }
     virtual bool PickAudio(std::string& path) { return false; }
     // Audio is false to play nothing (tests): the app renders silently instead.

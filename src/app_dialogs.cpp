@@ -193,7 +193,9 @@ void App::loopsPopup() {
         }
     } else if (view_.loops.empty()) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
-        ImGui::TextColored(ImVec4(p.muted.x, p.muted.y, p.muted.z, 0.9f), "None yet. Shift+drag along the strip under the toolbar, or drag on the score, to mark one; then keep it here.");
+        ImGui::TextColored(ImVec4(p.muted.x, p.muted.y, p.muted.z, 0.9f), "%s",
+                           touch_ ? "None yet. Hold a finger on the score, then drag, to mark one; then keep it here."
+                                  : "None yet. Shift+drag along the strip under the toolbar, or drag on the score, to mark one; then keep it here.");
         ImGui::PopTextWrapPos();
     }
     ImGui::PopStyleVar();
@@ -534,7 +536,7 @@ void App::openDialog() {
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled(files_.size() == 1 ? "%d tab" : "%d tabs", int(files_.size()));
-    {
+    if (!touch_) {
         // What the keys do, if there's room for it.
         const float right = ImGui::GetWindowContentRegionMax().x - 80 * k - 16 * k;
         struct Hint {

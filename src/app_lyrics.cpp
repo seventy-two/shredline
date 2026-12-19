@@ -164,7 +164,7 @@ void App::lyricsPoll() {
     const int best = BestLyrics(lyricsResults_, lyricsArtist_, lyricsTitle_, seq_.length);
     if (best >= 0) {
         useLyrics(lyricsResults_[size_t(best)], lyricsTrack_);
-        message("Found lyrics for " + score_.tracks[size_t(lyricsTrack_)].name + " online. To change them, click Lyrics on its highway.");
+        message("Found lyrics for " + score_.tracks[size_t(lyricsTrack_)].name + " online. To change them, " + (touch_ ? "tap" : "click") + " Lyrics on its highway.");
     }
     SaveSettings();
 }

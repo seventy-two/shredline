@@ -252,14 +252,15 @@ void App::settingsWindow() {
     if (ImGui::Button(testing ? "Stop the test" : "Test by ear")) setDelayTest(!testing);
     if (player_.TestClick()) {
         delayTest(width);
-        note("A click plays. Tap Space (or click the ball) in time with it and the delay is set from your taps; or move the slider until the ball lands as each click sounds.");
+        note(touch_ ? "A click plays. Tap the ball in time with it and the delay is set from your taps; or move the slider until the ball lands as each click sounds."
+                    : "A click plays. Tap Space (or click the ball) in time with it and the delay is set from your taps; or move the slider until the ball lands as each click sounds.");
     } else {
         ImGui::SameLine(0, 10 * k);
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("plays a click to set it by");
     }
 
-    section("Window");
+    section(plat_->WindowButtons() ? "Window" : "Look");
     {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Theme");
@@ -270,12 +271,17 @@ void App::settingsWindow() {
             ImGui::SameLine(0, 0);
         }
         ImGui::NewLine();
-        bool full = plat_->FullScreen();
-        if (check("Full screen", &full)) setFullScreen(full);
-        ImGui::SameLine(0, 10 * k);
-        ImVec2 at = ImGui::GetCursorScreenPos();
-        const float capW = keycaps(ImGui::GetWindowDrawList(), ImVec2(at.x, at.y + (ImGui::GetFrameHeight() - ImGui::GetFontSize() - 6 * k) / 2), "F11");
-        ImGui::Dummy(ImVec2(capW, ImGui::GetFrameHeight()));
+        // (An app on a phone or tablet is always full screen.)
+        if (!plat_->TouchFirst()) {
+            bool full = plat_->FullScreen();
+            if (check("Full screen", &full)) setFullScreen(full);
+            if (!touch_) {
+                ImGui::SameLine(0, 10 * k);
+                ImVec2 at = ImGui::GetCursorScreenPos();
+                const float capW = keycaps(ImGui::GetWindowDrawList(), ImVec2(at.x, at.y + (ImGui::GetFrameHeight() - ImGui::GetFontSize() - 6 * k) / 2), "F11");
+                ImGui::Dummy(ImVec2(capW, ImGui::GetFrameHeight()));
+            }
+        }
     }
 
     if (plat_->Folders()) {
