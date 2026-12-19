@@ -198,7 +198,19 @@ void importUri(const std::string& uri, bool audio) {
 class AndroidPlatform : public fw::Platform {
 public:
     std::string ConfigDir() override { return base(); }
-    std::vector<std::string> LibraryDirs() override { return {tabsDir()}; }
+    // The app's own tabs, and its folder on shared storage
+    // (Android/data/<app>/files/tabs), where tabs can be copied in from a
+    // computer.
+    std::vector<std::string> LibraryDirs() override {
+        std::vector<std::string> dirs = {tabsDir()};
+        if (const char* ext = SDL_GetAndroidExternalStoragePath()) {
+            const std::string d = std::string(ext) + "/tabs";
+            std::error_code ec;
+            fs::create_directories(d, ec);
+            dirs.push_back(d);
+        }
+        return dirs;
+    }
     std::string FontFile(bool bold) override { return asset(bold ? "fonts/DejaVuSans-Bold.ttf" : "fonts/DejaVuSans.ttf"); }
     const std::vector<uint8_t>& HighwayFont() override {
         if (hf_.empty()) hf_ = assetBytes("fonts/ChakraPetch-Bold.ttf");
