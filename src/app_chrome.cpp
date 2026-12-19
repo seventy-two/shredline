@@ -277,12 +277,13 @@ void App::toolbar() {
         ImGui::SameLine(0, 0);
         ImVec2 at = ImGui::GetCursorScreenPos();
         ImGui::BeginDisabled(!loaded_);
-        const bool clicked = ImGui::InvisibleButton("##loops", ImVec2(16 * k, 32 * k));
+        const float aw = (touch_ ? 28 : 16) * k;  // (a finger's width on a touch screen)
+        const bool clicked = ImGui::InvisibleButton("##loops", ImVec2(aw, 32 * k));
         const bool hov = ImGui::IsItemHovered() && loaded_;
         const float lit = ease(ImGui::GetItemID(), hov ? 1.0f : 0.0f, 20);
         ImGui::EndDisabled();
-        if (lit > 0) dl->AddRectFilled(at, ImVec2(at.x + 16 * k, at.y + 32 * k), U32(p.hover, lit * 0.8f));
-        ImVec2 c(std::round(at.x + 8 * k), std::round(at.y + 16 * k));
+        if (lit > 0) dl->AddRectFilled(at, ImVec2(at.x + aw, at.y + 32 * k), U32(p.hover, lit * 0.8f));
+        ImVec2 c(std::round(at.x + aw / 2), std::round(at.y + 16 * k));
         const ImU32 col = !loaded_ ? U32(p.muted, 0.5f) : open ? U32(p.accent) : fx::Blend(U32(p.muted), U32(p.text), lit * 0.8f);
         dl->AddTriangleFilled(ImVec2(c.x - 4 * k, c.y - 2 * k), ImVec2(c.x + 4 * k, c.y - 2 * k), ImVec2(c.x, c.y + 3 * k), col);
         tooltip("Loops kept with this song, and the rest between rounds");
@@ -388,8 +389,11 @@ void App::toolbar() {
         const char* tips[3] = {"Tab only", "Notation above tab", "Standard notation only"};
         if (compact_) {
             // One pill naming the view, with the four in a list.
-            const int shown = view_.highway ? 3 : mode < 0 ? 0 : std::min(mode, 2);
-            const char* now[4] = {"Tab", "Both", "Notation", "Highway"};
+            // Only drums (or no stringed track) on the score: one "Score"
+            // entry, so there's always a way back from the highway.
+            const bool plain = loaded_ && mode == -1;
+            const int shown = view_.highway ? 3 : plain ? 0 : std::min(mode, 2);
+            const char* now[4] = {plain ? "Score" : "Tab", "Both", "Notation", "Highway"};
             std::string lab = std::string(now[shown]) + "     ##vmc";
             if (pill(lab.c_str(), false, "The view") && loaded_) ImGui::OpenPopup("views");
             {
@@ -405,12 +409,12 @@ void App::toolbar() {
             } else {
                 popupBegun("views");
                 for (int m = 0; m < 4; m++) {
-                    const bool can = m == 3 || mode != -1;
-                    if (ImGui::Selectable(now[m], shown == m, can ? 0 : ImGuiSelectableFlags_Disabled, ImVec2(160 * k, 30 * k))) {
+                    if (plain && (m == 1 || m == 2)) continue;
+                    if (ImGui::Selectable(now[m], shown == m, 0, ImVec2(160 * k, rowH()))) {
                         if (m == 3) setHighway(true);
                         else {
                             setHighway(false);
-                            setNotation(m);
+                            if (!plain) setNotation(m);
                         }
                     }
                 }
@@ -517,7 +521,7 @@ void App::moreMenu() {
         return;
     }
     popupBegun("more");
-    const ImVec2 row(220 * k, 30 * k);
+    const ImVec2 row(220 * k, rowH());
     auto item = [&](const char* label, bool on = false, bool enabled = true) {
         return ImGui::Selectable(label, on, enabled ? 0 : ImGuiSelectableFlags_Disabled, row);
     };
@@ -801,7 +805,7 @@ void App::emptyState(ImVec2 size) {
 
 void App::overview() {
     const Palette& p = PaletteOf(state_.theme);
-    const float k = scale_, h = 30 * k;
+    const float k = scale_, h = (touch_ ? 40 : 30) * k;  // (taller for a finger)
     ImVec2 o = ImGui::GetCursorScreenPos();
     const float w = ImGui::GetContentRegionAvail().x;
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -927,6 +931,20 @@ void App::overview() {
         if (a > 0) dl->AddRectFilled(ImVec2(sx, top), ImVec2(sx + 1, bottom), U32(p.muted, 0.7f));
         float room = xOf(z) - xOf(a) - 5 * k;
         if (room < 14 * k || name.empty()) continue;
+        // Too long for its stretch: shortened, with an ellipsis, rather
+        // than cut off mid-letter.
+        if (f->CalcTextSizeA(fs, 1e9f, 0, name.c_str()).x > room - 2 * k) {
+            std::string cut = name;
+            while (!cut.empty()) {
+                do cut.pop_back();
+                while (!cut.empty() && (static_cast<unsigned char>(cut.back()) & 0xC0) == 0x80);
+                if (!cut.empty() && (static_cast<unsigned char>(cut.back()) & 0xC0) == 0xC0) cut.pop_back();
+                while (!cut.empty() && cut.back() == ' ') cut.pop_back();
+                if (f->CalcTextSizeA(fs, 1e9f, 0, (cut + "\xE2\x80\xA6").c_str()).x <= room - 2 * k) break;
+            }
+            if (cut.empty()) continue;
+            name = cut + "\xE2\x80\xA6";
+        }
         ImVec4 clip(xOf(a) + 3 * k, top, xOf(a) + 3 * k + room, bottom);
         // The section being played is named in the accent colour.
         bool here = playBar >= a && playBar < z;
@@ -964,7 +982,7 @@ void App::overview() {
         StripDrag grab = StripDrag::Seek;
         if (vs_.hasSelection) {
             LoopBars(score_, vs_.selFrom, vs_.selTo, selFirst, selLast);
-            const float ds = std::fabs(mx - xOf(selFirst)), de = std::fabs(mx - xOf(selLast + 1)), reach = 4 * k;
+            const float ds = std::fabs(mx - xOf(selFirst)), de = std::fabs(mx - xOf(selLast + 1)), reach = (touch_ ? 14 : 4) * k;
             if (!io.KeyShift && std::min(ds, de) <= reach) grab = ds < de ? StripDrag::Start : StripDrag::End;
         }
         auto seekBar = [&](int b) {
@@ -992,6 +1010,13 @@ void App::overview() {
                 stripDrag_ = StripDrag::Seek;
                 seekBar(bar);
             }
+        }
+        if (ImGui::IsItemActivated()) stripPressX_ = mx;
+        // On a touch screen, a finger held still marks a loop from there,
+        // as Shift does with a mouse.
+        if (active && touch_ && stripDrag_ == StripDrag::Seek && io.MouseDownDuration[0] > 0.45f && std::fabs(mx - stripPressX_) < 10 * k) {
+            stripDrag_ = StripDrag::Mark;
+            stripAnchor_ = bar;
         }
         if (active) {
             if (stripDrag_ == StripDrag::Seek && io.MouseDelta.x != 0 && bar != overviewBar_) seekBar(bar);

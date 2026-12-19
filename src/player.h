@@ -60,6 +60,10 @@ public:
     void PlayWithLeadIn(double sec);
     void Pause();
     bool Playing() const { return playing_; }
+    // SetIdle stops the sound output while there's nothing to hear (a
+    // phone's battery), or starts it again; Play and the test click start
+    // it themselves.
+    void SetIdle(bool idle);
     // Seek moves to a time in the song (seconds at full speed).
     void Seek(double sec);
 

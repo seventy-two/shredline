@@ -42,6 +42,8 @@ void App::speedPopup() {
     ImGui::TextDisabled("Speed");
     int pct = int(std::lround(speed_ * 100));
     if (row("##sp", pct, speedLo, speedHi, "%d%%")) {
+        // A finger can't land on one per cent: it moves in fives.
+        if (touch_) pct = std::clamp(int(std::lround(pct / 5.0)) * 5, speedLo, speedHi);
         speed_ = pct / 100.0;
         player_.SetSpeed(speed_);
     }
@@ -251,9 +253,16 @@ void App::tracksPopup() {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * k, 6 * k));
+    // On a phone: the names only, as wide as the screen allows (the view
+    // list sets tab or notation for them all).
+    const float screenW = ImGui::GetMainViewport()->Size.x;
+    const float nameW = compact_ ? std::max(120 * k, std::min(220 * k, screenW - 110 * k)) : 220 * k;
+    const float rowHt = touch_ ? rowH() : ImGui::GetFrameHeight();
+    ImGui::PushTextWrapPos(compact_ ? ImGui::GetCursorPosX() + nameW + 50 * k : 0);
     ImGui::TextDisabled("Tracks shown, top to bottom. Pick several for a multitrack view.");
+    ImGui::PopTextWrapPos();
     bool changed = false;
-    if (ImGui::BeginTable("tr", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_PadOuterX)) {
+    if (ImGui::BeginTable("tr", compact_ ? 2 : 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_PadOuterX)) {
         for (size_t t = 0; t < score_.tracks.size(); t++) {
             const Track& tr = score_.tracks[t];
             ImGui::PushID(int(t));
@@ -261,6 +270,7 @@ void App::tracksPopup() {
             ImGui::TableNextColumn();
             auto it = std::find_if(view_.tracks.begin(), view_.tracks.end(), [&](const ViewTrack& v) { return v.track == int(t); });
             bool shown = it != view_.tracks.end();
+            if (touch_) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (rowHt - ImGui::GetFrameHeight()) / 2);
             if (check("##show", &shown)) {
                 if (shown) {
                     ViewTrack v;
@@ -278,11 +288,11 @@ void App::tracksPopup() {
             }
             ImGui::TableNextColumn();
             ImVec2 c = ImGui::GetCursorScreenPos();
-            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(c.x + 5 * k, c.y + ImGui::GetFrameHeight() / 2), 4.5f * k, U32(trackColour(tr)));
-            ImGui::Dummy(ImVec2(12 * k, ImGui::GetFrameHeight()));
+            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(c.x + 5 * k, c.y + rowHt / 2), 4.5f * k, U32(trackColour(tr)));
+            ImGui::Dummy(ImVec2(12 * k, rowHt));
             ImGui::SameLine();
             std::string name = tr.name.empty() ? "Track " + std::to_string(t + 1) : tr.name;
-            if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(220 * k, ImGui::GetFrameHeight()))) {
+            if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(nameW, rowHt))) {
                 // Just this one.
                 ViewTrack v;
                 v.track = int(t);
@@ -299,6 +309,10 @@ void App::tracksPopup() {
                 changed = true;
             }
             tooltip("Show only this track");
+            if (compact_) {
+                ImGui::PopID();
+                continue;
+            }
             ImGui::TableNextColumn();
             ImGui::TextColored(p.muted, "%s", tr.Percussion() ? "Drums" : instrumentName(tr.program));
             ImGui::TableNextColumn();
@@ -397,11 +411,14 @@ void App::openDialog() {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_;
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImVec2 size(std::min(660 * k, vp->Size.x - 40 * k), std::min(580 * k, vp->Size.y - 80 * k));
+    // (Above the on-screen keyboard, while it's up.)
+    const float keyboard = ImGui::GetIO().WantTextInput ? plat_->KeyboardHeight() : 0;
+    const float top = (keyboard > 0 ? 16 : 70) * k;
+    ImVec2 size(std::min(660 * k, vp->Size.x - 40 * k), std::max(200 * k, std::min(580 * k, vp->Size.y - keyboard - top - 10 * k)));
     popupFade("Open a tab");
     // It settles into place as it fades in.
     const float in = eased_[ImHashStr("Open a tab")];
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + (70 - 10 * (1 - in)) * k), ImGuiCond_Always, ImVec2(0.5f, 0));
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x / 2, vp->Pos.y + top - 10 * (1 - in) * k), ImGuiCond_Always, ImVec2(0.5f, 0));
     ImGui::SetNextWindowSize(size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * k, 14 * k));
     if (!ImGui::BeginPopupModal("Open a tab", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) {
@@ -458,6 +475,17 @@ void App::openDialog() {
     } else {
         for (const auto& f : files_)
             if (Matches(f, query_)) list.push_back(&f);
+        // Recent files outside the library (the demo) are found too.
+        for (const auto& r : state_.recent) {
+            if (std::any_of(files_.begin(), files_.end(), [&](const TabFile& f) { return f.path == r; }) || !fs::exists(fs::u8path(r))) continue;
+            TabFile f;
+            f.path = r;
+            f.name = u8(fs::u8path(r).stem());
+            f.folder = "Recent";
+            recent.push_back(f);
+        }
+        for (const auto& f : recent)
+            if (Matches(f, query_)) list.push_back(&f);
         std::stable_sort(list.begin(), list.end(), [&](const TabFile* a, const TabFile* b) { return MatchScore(*a, query_) < MatchScore(*b, query_); });
     }
     if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) openSel_ = std::min(openSel_ + 1, int(list.size()) - 1);
@@ -471,10 +499,10 @@ void App::openDialog() {
     const float footH = ImGui::GetFrameHeightWithSpacing() + 8 * k;
     float listH = ImGui::GetContentRegionAvail().y - footH;
     ImGui::BeginChild("files", ImVec2(0, listH));
-    if (!scanned_) ImGui::TextDisabled("Looking for tabs\xE2\x80\xA6");
+    if (!scanned_ && files_.empty()) ImGui::TextDisabled("Looking for tabs\xE2\x80\xA6");
     else if (list.empty())
         ImGui::TextDisabled("%s", !query_.empty() ? "Nothing matches." : plat_->Folders() ? "No tabs found in your library's folders: Folders\xE2\x80\xA6 below sets them." : "No tabs yet: Browse\xE2\x80\xA6 opens one.");
-    const float rowH = 32 * k;
+    const float rowH = (touch_ ? 44 : 32) * k;
     ImGuiListClipper clip;
     clip.Begin(int(list.size()), rowH + ImGui::GetStyle().ItemSpacing.y);
     while (clip.Step()) {
@@ -484,9 +512,21 @@ void App::openDialog() {
             ImVec2 at = ImGui::GetCursorScreenPos();
             const float rw = ImGui::GetContentRegionAvail().x;
             bool sel = i == openSel_;
-            if (ImGui::InvisibleButton("##f", ImVec2(rw, rowH))) openSel_ = i;
+            // A tap opens it (a drag scrolls instead); a click picks it,
+            // and a double-click opens it.
+            if (ImGui::InvisibleButton("##f", ImVec2(rw, rowH))) {
+                openSel_ = i;
+                if (touch_) chosen = f.path;
+            }
             bool hov = ImGui::IsItemHovered();
             if (hov && ImGui::IsMouseDoubleClicked(0)) chosen = f.path;
+            // A long press, or a right click: what else to do with it.
+            if (removable(f.path) && (ImGui::IsItemClicked(ImGuiMouseButton_Right) ||
+                                      (touch_ && ImGui::IsItemActive() && !panning_ && ImGui::GetIO().MouseDownDuration[0] > 0.5f))) {
+                fileMenuPath_ = f.path;
+                ImGui::ClearActiveID();
+                fileMenuWanted_ = true;  // (opened below, outside the row's ID)
+            }
             if (sel && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow) ||
                         ImGui::IsKeyPressed(ImGuiKey_PageDown) || ImGui::IsKeyPressed(ImGuiKey_PageUp)))
                 ImGui::SetScrollHereY();
@@ -506,12 +546,27 @@ void App::openDialog() {
             dl->AddRect(ta, tb, sel ? U32(p.accent, 0.7f * fade) : fx::Blend(U32(p.border, fade), U32(p.muted, fade), 0.35f * lit), 0, 0, 1);
             ImVec2 es = ImGui::CalcTextSize(ext.c_str());
             dl->AddText(ui_, 12 * k, ImVec2(std::round(tagX + (tagW - es.x * 12 / 15) / 2), std::round(ta.y + (tb.y - ta.y - 12 * k) / 2 - 1)), U32(sel ? p.text : p.muted, fade), ext.c_str());
-            ImVec2 fsz = ImGui::CalcTextSize(f.folder.c_str());
-            dl->AddText(ImVec2(tagX - fsz.x - 12 * k, ty), U32(f.folder == "Recent" ? p.accent : p.muted, (f.folder == "Recent" ? 0.85f : 0.9f) * fade), f.folder.c_str());
+            // (Where there are no folders to choose, only Recent is worth saying.)
+            const bool showFolder = plat_->Folders() || f.folder == "Recent";
+            ImVec2 fsz = showFolder ? ImGui::CalcTextSize(f.folder.c_str()) : ImVec2(-12 * k, 0);
+            if (showFolder)
+                dl->AddText(ImVec2(tagX - fsz.x - 12 * k, ty), U32(f.folder == "Recent" ? p.accent : p.muted, (f.folder == "Recent" ? 0.85f : 0.9f) * fade), f.folder.c_str());
             ImVec4 clipName(at.x, at.y, tagX - fsz.x - 24 * k, b.y);
             dl->AddText(nullptr, 0, ImVec2(at.x + 12 * k, ty), U32(p.text, (sel || hov ? 1.0f : 0.9f) * fade), f.name.c_str(), nullptr, 0, &clipName);
             ImGui::PopID();
         }
+    }
+    if (fileMenuWanted_) {
+        ImGui::OpenPopup("##filemenu");
+        fileMenuWanted_ = false;
+    }
+    if (ImGui::BeginPopup("##filemenu")) {
+        ImGui::TextDisabled("%s", u8(fs::u8path(fileMenuPath_).stem()).c_str());
+        if (ImGui::Selectable("Remove from this device", false, 0, ImVec2(240 * k, rowH))) {
+            removeTab(fileMenuPath_);
+            openSel_ = 0;
+        }
+        ImGui::EndPopup();
     }
     ImGui::EndChild();
     // The foot: a hairline, then browse, the count, the keys and cancel.
@@ -792,9 +847,30 @@ void App::touchPan() {
         panning_ = false;
         panWindow_ = nullptr;
         panBlocked_ = false;
+        flingWindow_ = 0;
         return;
     }
+    // A flick carries on after the finger's off, slowing to a stop.
+    if (flingWindow_ && !io.MouseDown[0]) {
+        ImGuiWindow* w = ImGui::FindWindowByID(flingWindow_);
+        const float dt = std::clamp(io.DeltaTime, 0.0f, 0.05f);
+        if (!w || !w->WasActive) {
+            flingWindow_ = 0;
+        } else {
+            const float y = std::clamp(w->Scroll.y - flingV_.y * dt, 0.0f, w->ScrollMax.y);
+            const float x = std::clamp(w->Scroll.x - flingV_.x * dt, 0.0f, w->ScrollMax.x);
+            if (w->ScrollMax.y > 0) ImGui::SetScrollY(w, y);
+            if (w->ScrollMax.x > 0) ImGui::SetScrollX(w, x);
+            const float decay = std::exp(-dt * 3.5f);
+            flingV_ = ImVec2(flingV_.x * decay, flingV_.y * decay);
+            lastUserScroll_ = now_;
+            glideY_ = -1;
+            moving_ = true;
+            if (std::fabs(flingV_.x) + std::fabs(flingV_.y) < 30 * scale_) flingWindow_ = 0;
+        }
+    }
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        flingWindow_ = 0;  // a finger down stops it
         ImGuiWindow* w = g.HoveredWindow;
         while (w && w->ScrollMax.x <= 0 && w->ScrollMax.y <= 0 && w->ParentWindow && !(w->Flags & ImGuiWindowFlags_Popup)) w = w->ParentWindow;
         panWindow_ = w && (w->ScrollMax.x > 0 || w->ScrollMax.y > 0) ? w : nullptr;
@@ -804,9 +880,15 @@ void App::touchPan() {
         pressAt_ = now_;
     }
     if (!io.MouseDown[0]) {
+        // Let go while moving: a fling, at the speed it was going.
+        if (panning_ && panWindow_ && now_ - panMovedAt_ < 0.08 && std::fabs(panVel_.x) + std::fabs(panVel_.y) > 200 * scale_) {
+            flingWindow_ = static_cast<ImGuiWindow*>(panWindow_)->ID;
+            flingV_ = panVel_;
+        }
         panning_ = false;
         panWindow_ = nullptr;
         panBlocked_ = false;
+        panVel_ = ImVec2(0, 0);
         return;
     }
     if (dragging_) panBlocked_ = true;
@@ -820,21 +902,43 @@ void App::touchPan() {
     }
     if (w->ScrollMax.y > 0) ImGui::SetScrollY(w, std::clamp(w->Scroll.y - io.MouseDelta.y, 0.0f, w->ScrollMax.y));
     if (w->ScrollMax.x > 0) ImGui::SetScrollX(w, std::clamp(w->Scroll.x - io.MouseDelta.x, 0.0f, w->ScrollMax.x));
+    // How fast it's going, smoothed over the last few moves.
+    if ((io.MouseDelta.x != 0 || io.MouseDelta.y != 0) && io.DeltaTime > 0) {
+        const ImVec2 v(io.MouseDelta.x / io.DeltaTime, io.MouseDelta.y / io.DeltaTime);
+        panVel_ = ImVec2(panVel_.x * 0.4f + v.x * 0.6f, panVel_.y * 0.4f + v.y * 0.6f);
+        panMovedAt_ = now_;
+    }
     lastUserScroll_ = now_;
     glideY_ = -1;
 }
 
 void App::Pinch(float ratio, ImVec2 at, bool active) {
     pinching_ = active;
-    if (!active || !loaded_ || !(ratio > 0)) return;
-    (void)at;
+    if (!active) {
+        // The last of it, now the fingers are off.
+        if (pinchZoom_ > 0 && loaded_ && pinchZoom_ != state_.zoom) {
+            state_.zoom = pinchZoom_;
+            layoutDirty_ = true;
+        }
+        pinchZoom_ = 0;
+        return;
+    }
+    // Not under a window on top (the Open window, Settings): only the view.
+    if (!loaded_ || !(ratio > 0) || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) return;
     if (view_.highway) {
         // Spread: less of what's coming, wider.
         if (state_.highwayStyle == HighwayStyle::Scroll) state_.scrollSpeed = std::clamp(state_.scrollSpeed * ratio, kScrollSpeedMin, kScrollSpeedMax);
         else state_.highwayAhead = std::clamp(state_.highwayAhead / ratio, kAheadMin, kAheadMax);
     } else {
-        state_.zoom = std::clamp(state_.zoom * ratio, kZoomMin, kZoomMax);
-        layoutDirty_ = true;
+        // The score's laid out again only every few percent, not on each
+        // move of the fingers; about the point between them.
+        if (pinchZoom_ <= 0) pinchZoom_ = state_.zoom;
+        pinchZoom_ = std::clamp(pinchZoom_ * ratio, kZoomMin, kZoomMax);
+        if (std::fabs(pinchZoom_ / state_.zoom - 1) > 0.04f) {
+            state_.zoom = pinchZoom_;
+            zoomAnchorY_ = std::clamp(at.y - scoreViewY_, 0.0f, scoreViewH_);
+            layoutDirty_ = true;
+        }
     }
 }
 

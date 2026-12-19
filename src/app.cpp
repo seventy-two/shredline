@@ -111,12 +111,53 @@ void App::Rescan() {
     scanned_ = false;
 }
 
+bool App::removable(const std::string& path) const {
+    // Only the app's own copies, on a phone or tablet: elsewhere a tab is
+    // the user's own file in their own folder, for their file manager.
+    if (!plat_->TouchFirst()) return false;
+    for (const auto& d : libraryDirs())
+        if (!d.empty() && path.size() > d.size() && path.compare(0, d.size(), d) == 0 && (path[d.size()] == '/' || path[d.size()] == '\\')) return true;
+    return false;
+}
+
+void App::removeTab(const std::string& path) {
+    std::error_code ec;
+    fs::remove(fs::u8path(path), ec);
+    if (ec) {
+        message("Couldn't remove it", true);
+        return;
+    }
+    state_.recent.erase(std::remove(state_.recent.begin(), state_.recent.end(), path), state_.recent.end());
+    files_.erase(std::remove_if(files_.begin(), files_.end(), [&](const TabFile& f) { return f.path == path; }), files_.end());
+    message("Removed " + u8(fs::u8path(path).stem()));
+}
+
+void App::ReopenLast() {
+    if (loaded_ || !state_.songOpen || state_.recent.empty()) return;
+    std::error_code ec;
+    if (fs::exists(fs::u8path(state_.recent[0]), ec)) Open(state_.recent[0]);
+}
+
+void App::EnteredBackground() {
+    if (player_.Playing()) player_.Pause();
+    if (player_.TestClick()) setDelayTest(false);
+    player_.SetIdle(true);
+    // (No frame runs off screen to see it's stopped: told now.)
+    if (awake_) {
+        awake_ = false;
+        plat_->PlayingChanged(false);
+    }
+    storeFileState();
+    SaveSettings();
+}
+
 App::~App() {
     storeFileState();
     SaveSettings();
 }
 
 void App::SaveSettings() {
+    state_.songOpen = loaded_ && !state_.recent.empty() && state_.recent[0] == path_;
     storeFileState();
     SaveState(state_, statePath_);
 }
@@ -477,6 +518,22 @@ void App::clearSelection() {
 }
 
 void App::relayout(float width) {
+    // A new zoom keeps the music at the anchor (the fingers of a pinch,
+    // else the top of the view) where it was: its bar, and how far down
+    // its line.
+    int anchorBar = -1;
+    float anchorFrac = 0;
+    const float anchorY = zoomAnchorY_ >= 0 ? zoomAnchorY_ : 0;
+    zoomAnchorY_ = -1;
+    if (!view_.horizontal && layoutZoom_ > 0 && layoutZoom_ != state_.zoom && scoreScrollY_ > 0) {
+        const float y = scoreScrollY_ + anchorY - headerHeight() * layoutZoom_ / state_.zoom;
+        for (const System& sys : layout_.systems)
+            if (y < sys.y + sys.height) {
+                anchorBar = sys.first;
+                anchorFrac = sys.height > 0 ? std::clamp((y - sys.y) / sys.height, 0.0f, 1.0f) : 0;
+                break;
+            }
+    }
     LayoutOptions o;
     o.tracks = view_.tracks;
     o.width = width;
@@ -490,6 +547,10 @@ void App::relayout(float width) {
     layoutWidth_ = width;
     layoutZoom_ = state_.zoom;
     layoutDirty_ = false;
+    if (const int si = anchorBar >= 0 ? layout_.SystemOf(anchorBar) : -1; si >= 0) {
+        const System& sys = layout_.systems[size_t(si)];
+        wantScrollY_ = std::max(0.0f, headerHeight() + sys.y + anchorFrac * sys.height - anchorY);
+    }
 }
 
 float App::headerHeight() const {
@@ -598,10 +659,11 @@ void App::afterEdit() {
 void App::Frame() {
     now_ = ImGui::GetTime();
     moving_ = false;  // set again by whatever is still easing this frame
-    if (appliedTheme_ != state_.theme || appliedScale_ != scale_) {
-        ApplyStyle(state_.theme, scale_);
+    if (appliedTheme_ != state_.theme || appliedScale_ != scale_ || appliedTouch_ != touch_) {
+        ApplyStyle(state_.theme, scale_, touch_);
         appliedTheme_ = state_.theme;
         appliedScale_ = scale_;
+        appliedTouch_ = touch_;
     }
     if (scan_.valid() && !scanned_ && scan_.wait_for(std::chrono::seconds(0)) != std::future_status::timeout) {
         files_ = scan_.get();
@@ -612,15 +674,38 @@ void App::Frame() {
         touch_ = io.MouseSource == ImGuiMouseSource_TouchScreen || plat_->TouchFirst();
         const ImVec2 ds = io.DisplaySize;
         compact_ = ds.x < 760 * scale_ || ds.y < 520 * scale_;
+        // The first time on a phone the score starts small enough for a
+        // line's bars to fit across it.
+        if (!state_.zoomSet && ds.x > 0) {
+            if (compact_ && std::min(ds.x, ds.y) < 520 * scale_) state_.zoom = 0.7f;
+            state_.zoomSet = true;
+        }
     }
+    if (plat_->TouchFirst()) {
+        // On a phone: the sound output stops a few seconds after the last
+        // sound (for the battery), and the screen stays on only while playing.
+        if (player_.Playing() || player_.TestClick()) lastSound_ = now_;
+        else if (now_ - lastSound_ > 5) player_.SetIdle(true);
+        if (awake_ != player_.Playing()) {
+            awake_ = player_.Playing();
+            plat_->PlayingChanged(awake_);
+        }
+    }
+    if (!ImGui::GetIO().MouseDown[0]) heldTip_ = 0;
     speedRamp();
     lyricsPoll();
     soundFontPoll();
     keys();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(vp->Pos);
-    ImGui::SetNextWindowSize(vp->Size);
+    // Clear of a phone's camera cutout and rounded corners: the band above
+    // takes the toolbar's top colour, the rest the window's.
+    const ImVec4 safe = plat_->SafeArea();
+    if (safe.y > 0)
+        ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + safe.y),
+                                                      U32(PaletteOf(state_.theme).raised));
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + safe.x, vp->Pos.y + safe.y));
+    ImGui::SetNextWindowSize(ImVec2(vp->Size.x - safe.x - safe.z, vp->Size.y - safe.y - safe.w));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     ImGui::Begin("Shredline", nullptr,
@@ -654,12 +739,17 @@ void App::Frame() {
             ImGui::SameLine(0, 0);
         }
         mixer(ImVec2(mixerW, bodyH));
-        if (overlay) ImGui::SetCursorScreenPos(ImVec2(bodyAt.x, bodyAt.y + bodyH));
     }
+    // (Right under the body: the spacing after it would push the status
+    // bar off the bottom.)
+    ImGui::SetCursorScreenPos(ImVec2(bodyAt.x, bodyAt.y + bodyH));
     statusBar();
     ImGui::End();
 
     if (openRequested_) {
+        // Tabs copied in from outside since (a phone's folder): looked for
+        // again, the list so far kept meanwhile.
+        if (plat_->TouchFirst() && scanned_) Rescan();
         ImGui::OpenPopup("Open a tab");
         openRequested_ = false;
         query_.clear();

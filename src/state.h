@@ -82,6 +82,7 @@ struct State {
     int version = kStateVersion;  // as read: 0 for settings from before versions
     Theme theme = Theme::Dark;
     float zoom = 1;
+    bool zoomSet = false;  // (not saved) zoom came from saved settings: else a phone starts smaller
     bool metronome = false, countIn = false;
     bool mixerOpen = false;
     // How the highway looks: seconds it shows ahead (lanes, fretboard),
@@ -114,6 +115,7 @@ struct State {
     bool libraryChosen = false;
     std::vector<std::string> libraryDirs;
     std::vector<std::string> recent;  // newest first
+    bool songOpen = false;            // a song (the newest recent) was open when last saved
     std::map<std::string, FileState> files;
     int windowX = -1, windowY = -1, windowW = 1400, windowH = 900;
     bool maximised = false;

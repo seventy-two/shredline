@@ -138,6 +138,19 @@ public:
     // The one picked is given to App::AddLibraryFolder, then or later
     // (the picker needn't hold the app up).
     virtual void PickFolder() {}
+    // KeyboardHeight is how much of the bottom of the window the
+    // on-screen keyboard covers, in pixels (0 if none).
+    virtual float KeyboardHeight() { return 0; }
+    // SafeArea is how far in from each edge (left, top, right, bottom, in
+    // pixels) the window is clear of a camera cutout and rounded corners.
+    virtual ImVec4 SafeArea() { return ImVec4(0, 0, 0, 0); }
+    // ToBack leaves the app, as Back does at its top on a phone.
+    virtual void ToBack() {}
+    // MemoryMB is how much memory the device has, or 0 if not known.
+    virtual int MemoryMB() { return 0; }
+    // PlayingChanged: the song started or stopped playing. A phone keeps
+    // its screen on and takes the sound from other apps meanwhile.
+    virtual void PlayingChanged(bool playing) {}
 };
 
 class App {
@@ -188,8 +201,26 @@ public:
     const ImVec4& Background() const { return PaletteOf(state_.theme).bg; }
     State& Settings() { return state_; }
     void SaveSettings();
+    // BackPressed is a phone's Back button: it closes what's open (as Esc,
+    // which the platform sends as well), then the mixer, then leaves.
+    void BackPressed() { backPending_ = true; }
+    // KeyboardHidden: the on-screen keyboard was put away (with Back), so
+    // the text box it was for lets go too, to bring it back with a tap.
+    void KeyboardHidden() { keyboardHidden_ = true; }
+    // EnteredBackground: the app's gone off screen; playing stops.
+    void EnteredBackground();
+    // ReopenLast opens the song that was open when the app last stopped
+    // (a phone closes apps in the background), if one was.
+    void ReopenLast();
+    // Pause stops playing (another app took the sound: a call).
+    void Pause() {
+        if (player_.Playing()) player_.Pause();
+    }
 
 private:
+    bool backPending_ = false, keyboardHidden_ = false;
+    double lastSound_ = 0;
+    bool awake_ = false;
     // --- the window's parts ---
     void titleBar();
     // drawMark draws Shredline's mark (an S cut like a bolt) in a square
@@ -272,13 +303,26 @@ private:
     // everything's drawn); compact is a phone-sized window.
     void touchPan();
     void moreMenu();
+    // removable: a tab the app keeps its own copy of (one opened on a
+    // phone), which it can remove; removeTab removes it.
+    bool removable(const std::string& path) const;
+    void removeTab(const std::string& path);
+    std::string fileMenuPath_;
+    bool fileMenuWanted_ = false;
     void zoomControl(const char* id);
     float zoomControlWidth() const;
     float zoomControlHeight() const;
     bool touch_ = false, compact_ = false;
+    float stripPressX_ = 0;  // where a press on the overview strip went down
+    ImGuiID heldTip_ = 0;  // the item a finger's held on, showing its tip
+    // rowH is a list's row: a finger's height on a touch screen.
+    float rowH() const { return (touch_ ? 44 : 30) * scale_; }
     void* panWindow_ = nullptr;
     ImVec2 panStart_;
     bool panning_ = false, panBlocked_ = false, pinching_ = false;
+    ImVec2 panVel_, flingV_;  // a drag's speed, and a fling's, in pixels a second
+    double panMovedAt_ = 0;
+    ImGuiID flingWindow_ = 0;  // the window a fling is scrolling, if any
     double pressAt_ = 0;
     bool touchDown_ = false, touchSelect_ = false;  // a finger on the score; a long press selecting
     int touchAnchor_ = 0, touchEnd_ = 0;
@@ -407,6 +451,7 @@ private:
     ImFont* highwaySmall_ = nullptr;  // the same face, small
     ImFont* music_ = nullptr;
     Theme appliedTheme_ = Theme::Dark;
+    bool appliedTouch_ = false;
     float appliedScale_ = 0;
 
     // The score.
@@ -502,9 +547,11 @@ private:
     Layout layout_;
     bool layoutDirty_ = true;
     float layoutWidth_ = 0, layoutZoom_ = 0;
+    float zoomAnchorY_ = -1;  // where in the score's view a zoom is about (a pinch); -1 its top
     ViewState vs_;
     ImVec2 scoreOrigin_{0, 0};
-    float scoreScrollY_ = 0, scoreViewH_ = 0, scoreScrollX_ = 0, scoreViewW_ = 0;
+    float scoreScrollY_ = 0, scoreViewH_ = 0, scoreScrollX_ = 0, scoreViewW_ = 0, scoreViewY_ = 0;
+    float pinchZoom_ = 0;  // the zoom a pinch has got to, ahead of the score's; 0 when none
     float wantScrollY_ = -1, wantScrollX_ = -1;
     int followSystem_ = -1;
     double lastUserScroll_ = -10;

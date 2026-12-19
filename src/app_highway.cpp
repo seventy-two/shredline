@@ -104,9 +104,12 @@ void App::highwayTrackPicker(ImVec2 at, float right, int track) {
     for (int t : st) {
         const Track& tr = score_.tracks[size_t(t)];
         std::string row = nameOf(t) + "##hwr" + std::to_string(t);
-        if (ImGui::Selectable(row.c_str(), t == track, 0, ImVec2(220 * k, 0))) view_.highwayTrack = t;
-        ImGui::SameLine(230 * k);
-        ImGui::TextColored(p.muted, "%s", IsDrums(tr) ? "Drums" : instrumentName(tr.program));
+        if (ImGui::Selectable(row.c_str(), t == track, 0, ImVec2(220 * k, touch_ ? rowH() : 0))) view_.highwayTrack = t;
+        if (!compact_) {
+            ImGui::SameLine(230 * k);
+            if (touch_) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (rowH() - ImGui::GetFontSize()) / 2);
+            ImGui::TextColored(p.muted, "%s", IsDrums(tr) ? "Drums" : instrumentName(tr.program));
+        }
     }
     ImGui::EndPopup();
     ImGui::PopStyleVar();

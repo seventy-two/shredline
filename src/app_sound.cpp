@@ -176,9 +176,16 @@ bool App::soundFontBusy() const { return sfLoad_ != nullptr; }
 void App::soundFontSection(float width) {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_;
+    // FluidR3 takes a lot of memory once loaded: not offered on a phone
+    // or tablet with little of it.
+    const int memory = plat_->MemoryMB();
+    const bool small = memory > 0 && memory < 4096;
+    bool first = true;
     for (int i = 0; i < int(std::size(kSoundFonts)); i++) {
         const SoundFontChoice& c = kSoundFonts[i];
-        if (i) ImGui::SameLine(0, 0);
+        if (small && std::string(c.key) == "fluidr3" && state_.soundfont != c.key) continue;
+        if (!first) ImGui::SameLine(0, 0);
+        first = false;
         if (pill((std::string(c.name) + "##sf").c_str(), state_.soundfont == c.key)) {
             state_.soundfont = c.key;
             soundFontApply();
@@ -189,6 +196,7 @@ void App::soundFontSection(float width) {
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
     ImGui::PushStyleColor(ImGuiCol_Text, p.muted);
     ImGui::TextUnformatted(chosen->about);
+    if (plat_->TouchFirst() && state_.soundfont == "fluidr3") ImGui::TextUnformatted("On a phone or tablet it can take 400 MB of memory or more.");
     ImGui::PopStyleColor();
     ImGui::PopTextWrapPos();
     // How it's going.

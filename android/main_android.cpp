@@ -118,6 +118,47 @@ std::string displayName(const std::string& uri) {
     });
 }
 
+// callInt calls a static ShredlineActivity method taking nothing that
+// gives an int.
+int callInt(const char* name) {
+    return java([&](JNIEnv* env, jclass cls) {
+        jmethodID m = env->GetStaticMethodID(cls, name, "()I");
+        int v = env->CallStaticIntMethod(cls, m);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            v = 0;
+        }
+        return v;
+    });
+}
+
+void callVoid(const char* name, const char* sig, jboolean arg = JNI_FALSE, bool withArg = false) {
+    java([&](JNIEnv* env, jclass cls) {
+        jmethodID m = env->GetStaticMethodID(cls, name, sig);
+        if (withArg) env->CallStaticVoidMethod(cls, m, arg);
+        else env->CallStaticVoidMethod(cls, m);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return 0;
+    });
+}
+
+std::atomic<bool> focusLost{false}, openedWaiting{false};
+
+// fontScale is the system's text size setting, which the app's size
+// follows (within reason).
+float fontScale() {
+    const float f = java([&](JNIEnv* env, jclass cls) {
+        jmethodID m = env->GetStaticMethodID(cls, "fontScale", "()F");
+        float v = env->CallStaticFloatMethod(cls, m);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            v = 1;
+        }
+        return v;
+    });
+    return std::clamp(f > 0 ? f : 1.0f, 0.85f, 1.3f);
+}
+
 // takeOpened is a file another app asked us to open, if one's waiting.
 std::string takeOpened() {
     return java([&](JNIEnv* env, jclass cls) {
@@ -160,8 +201,13 @@ void pick(bool audio) {
     SDL_ShowOpenFileDialog(
         [](void* audio, const char* const* files, int) {
             if (!files || !files[0]) return;  // cancelled, or no picker
-            std::lock_guard<std::mutex> lock(pickedMu);
-            picked.push_back({files[0], audio != nullptr});
+            {
+                std::lock_guard<std::mutex> lock(pickedMu);
+                picked.push_back({files[0], audio != nullptr});
+            }
+            SDL_Event e{};
+            e.type = SDL_EVENT_USER;  // wakes the main loop to take it
+            SDL_PushEvent(&e);
         },
         audio ? reinterpret_cast<void*>(1) : nullptr, window, nullptr, 0, nullptr, false);
 }
@@ -183,14 +229,34 @@ void importUri(const std::string& uri, bool audio) {
     const std::string dir = audio ? recordingsDir() : tabsDir();
     std::error_code ec;
     fs::create_directories(dir, ec);
-    const std::string to = dir + "/" + name;
-    {
+    // Another file of the same name already there: this one beside it as
+    // "name (2)", unless it's the same file again.
+    std::string to = dir + "/" + name;
+    const fs::path np(name);
+    for (int n = 2; fs::exists(to, ec); n++) {
+        if (fs::file_size(to, ec) == size) {
+            std::ifstream in(to, std::ios::binary);
+            std::vector<char> old((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (old.size() == size && std::equal(old.begin(), old.end(), static_cast<const char*>(data))) break;
+        }
+        to = dir + "/" + np.stem().string() + " (" + std::to_string(n) + ")" + np.extension().string();
+    }
+    const bool existed = fs::exists(to, ec);
+    if (!existed) {
         std::ofstream out(to, std::ios::binary);
         out.write(static_cast<const char*>(data), std::streamsize(size));
     }
     SDL_free(data);
-    if (!audio) app->Rescan();
-    app->Drop({to});
+    if (audio) {
+        app->Drop({to});
+        return;
+    }
+    // A file that isn't a tab isn't kept.
+    if (!app->Open(to)) {
+        if (!existed) fs::remove(to, ec);
+        return;
+    }
+    app->Rescan();
 }
 
 // --- the platform ---
@@ -241,6 +307,35 @@ public:
         return false;
     }
     bool WindowButtons() override { return false; }
+    float KeyboardHeight() override { return float(callInt("keyboardHeight")); }
+    // (Asked of Java again when the window changes: see main.)
+    ImVec4 SafeArea() override { return safe; }
+    void UpdateSafeArea() {
+        auto side = [](int s) {
+            return float(java([&](JNIEnv* env, jclass cls) {
+                jmethodID m = env->GetStaticMethodID(cls, "cutout", "(I)I");
+                int v = env->CallStaticIntMethod(cls, m, jint(s));
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                    v = 0;
+                }
+                return v;
+            }));
+        };
+        safe = ImVec4(side(0), side(1), side(2), side(3));
+    }
+    ImVec4 safe{0, 0, 0, 0};
+    void ToBack() override { callVoid("toBack", "()V"); }
+    int MemoryMB() override {
+        static const int mb = callInt("memoryMB");
+        return mb;
+    }
+    void PlayingChanged(bool playing) override {
+        // The screen stays on while playing, and sleeps as usual otherwise.
+        if (playing) SDL_DisableScreenSaver();
+        else SDL_EnableScreenSaver();
+        callVoid("playing", "(Z)V", playing ? JNI_TRUE : JNI_FALSE, true);
+    }
     bool Folders() override { return false; }
     bool FullScreen() override { return true; }
     // Saving keeps the .gp in the app's storage, then asks where else to
@@ -362,6 +457,17 @@ void pinch(const SDL_Event& e) {
     lastGap = gap;
 }
 
+// goingAway sees the app leave the screen as it happens (SDL holds the
+// main loop up meanwhile, so the event there comes too late): playing
+// stops at once, and the sound and the screen are let go.
+bool SDLCALL goingAway(void*, SDL_Event* e) {
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND && app) {
+        app->Pause();
+        platform.PlayingChanged(false);
+    }
+    return true;
+}
+
 float pixelDensity() {
     int w = 0, h = 0, pw = 0, ph = 0;
     SDL_GetWindowSize(window, &w, &h);
@@ -370,6 +476,20 @@ float pixelDensity() {
 }
 
 }  // namespace
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_seventytwo_shredline_ShredlineActivity_nativeWake(JNIEnv*, jclass) {
+    openedWaiting = true;
+    SDL_Event e{};
+    e.type = SDL_EVENT_USER;
+    SDL_PushEvent(&e);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_seventytwo_shredline_ShredlineActivity_nativeFocusLost(JNIEnv*, jclass) {
+    focusLost = true;
+    SDL_Event e{};
+    e.type = SDL_EVENT_USER;
+    SDL_PushEvent(&e);
+}
 
 extern "C" JNIEXPORT void JNICALL Java_io_github_seventytwo_shredline_ShredlineActivity_nativeProgress(JNIEnv*, jclass, jlong id, jdouble done) {
     std::function<void(double)> f;
@@ -385,6 +505,7 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_seventytwo_shredline_ShredlineA
 int main(int, char**) {
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");  // Back is Escape, not quit
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait");
+    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");  // the screen sleeps unless playing
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_Log("SDL_Init: %s", SDL_GetError());
         return 1;
@@ -413,36 +534,54 @@ int main(int, char**) {
     std::error_code ec;
     fs::create_directories(tabsDir(), ec);
     app = std::make_unique<fw::App>(&platform);
+    platform.UpdateSafeArea();
+    SDL_AddEventWatch(goingAway, nullptr);
+    float textScale = fontScale();
     const float density = SDL_GetWindowDisplayScale(window);
-    app->SetScale(density > 0 ? density : 1);
+    app->SetScale((density > 0 ? density : 1) * textScale);
     if (const std::string opened = takeOpened(); !opened.empty()) importUri(opened, false);
+    else app->ReopenLast();
 
     Uint64 last = SDL_GetTicksNS();
-    double lastPoll = 0;
     while (running) {
         SDL_Event e;
-        bool any = false;
+        bool any = false, lift = false;
         const float d = pixelDensity();
         while (SDL_PollEvent(&e)) {
             any = true;
             // ImGui works in pixels, as on the desktop (the app scales by
             // the screen's density): the mouse comes in points.
             if (e.type == SDL_EVENT_MOUSE_MOTION) e.motion.x *= d, e.motion.y *= d;
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) e.button.x *= d, e.button.y *= d;
+            // A finger lifted leaves nothing under it: no button stays lit
+            // where it was, nor a tooltip.
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.which == SDL_TOUCH_MOUSEID) lift = true;
             if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION || e.type == SDL_EVENT_FINGER_UP ||
                 e.type == SDL_EVENT_FINGER_CANCELED)
                 pinch(e);
             // Back is Escape: it closes what's open.
             if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) && e.key.scancode == SDL_SCANCODE_AC_BACK) {
+                if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && app) app->BackPressed();
                 io.AddKeyEvent(ImGuiKey_Escape, e.type == SDL_EVENT_KEY_DOWN);
                 continue;
             }
+            if (e.type == SDL_EVENT_SCREEN_KEYBOARD_HIDDEN && app) app->KeyboardHidden();
+            if (e.type == SDL_EVENT_WINDOW_SAFE_AREA_CHANGED || e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+                e.type == SDL_EVENT_DID_ENTER_FOREGROUND)
+                platform.UpdateSafeArea();
             ImGui_ImplSDL3_ProcessEvent(&e);
             if (e.type == SDL_EVENT_QUIT) running = false;
             if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND || e.type == SDL_EVENT_DID_ENTER_BACKGROUND) {
+                // Off screen: playing stops (there's no way to stop it
+                // from there), and the sound output with it.
+                if (!background && app) app->EnteredBackground();
                 background = true;
-                if (app) app->SaveSettings();
             }
-            if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) background = false;
+            if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+                background = false;
+                textScale = fontScale();  // (changed in the system's settings meanwhile?)
+                if (app) app->Rescan();  // tabs copied in meanwhile
+            }
             if (e.type == SDL_EVENT_TERMINATING && app) app->SaveSettings();
             if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) importUri(e.drop.data, false);
         }
@@ -455,24 +594,23 @@ int main(int, char**) {
             for (const Picked& p : got) importUri(p.uri, p.audio);
             if (!got.empty()) any = true;
         }
-        const double now = double(SDL_GetTicksNS()) / 1e9;
-        if (now - lastPoll > 0.5) {
-            // Opened from another app while running.
-            lastPoll = now;
-            if (const std::string opened = takeOpened(); !opened.empty()) {
-                importUri(opened, false);
-                any = true;
-            }
+        if (openedWaiting.exchange(false)) {
+            // Opened from another app while running (Java wakes the loop).
+            if (const std::string opened = takeOpened(); !opened.empty()) importUri(opened, false);
         }
+        if (focusLost.exchange(false)) app->Pause();
+        if (lift) io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
         if (background) {
-            SDL_WaitEventTimeout(nullptr, 250);
+            SDL_WaitEventTimeout(nullptr, 1000);
             continue;
         }
-        if (!any && !app->Animating()) SDL_WaitEventTimeout(nullptr, 250);
+        // Idle: a frame a second at most, for work finished in the
+        // background (a download, the lyrics); any input draws at once.
+        if (!any && !app->Animating()) SDL_WaitEventTimeout(nullptr, 1000);
         Uint64 t = SDL_GetTicksNS();
         app->Advance(double(t - last) / 1e9);
         last = t;
-        const float scale = SDL_GetWindowDisplayScale(window);
+        const float scale = SDL_GetWindowDisplayScale(window) * textScale;
         if (scale > 0 && std::abs(scale - app->Scale()) > 0.01f) app->SetScale(scale);
         if (app->FontsDirty()) {
             app->ReloadFonts();

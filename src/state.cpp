@@ -128,6 +128,7 @@ State readState(const json& j) {
     s.version = val(j, "version", 0);  // 0: written before settings had a version
     s.theme = ThemeFromName(val(j, "theme", std::string("dark")).c_str());
     s.zoom = std::clamp(val(j, "zoom", 1.0f), kZoomMin, kZoomMax);
+    s.zoomSet = j.is_object() && j.contains("zoom");
     s.metronome = val(j, "metronome", false);
     s.countIn = val(j, "countIn", false);
     s.mixerOpen = val(j, "mixerOpen", false);
@@ -164,6 +165,7 @@ State readState(const json& j) {
     if (j.contains("recent") && j["recent"].is_array())
         for (const auto& r : j["recent"])
             if (r.is_string()) s.recent.push_back(r.get<std::string>());
+    s.songOpen = val(j, "songOpen", false);
     if (j.contains("window") && j["window"].is_object()) {
         const auto& w = j["window"];
         s.windowX = val(w, "x", -1);
@@ -273,6 +275,7 @@ void SaveState(const State& s, const std::string& path) {
     j["audioDelay"] = s.audioDelay;
     if (s.libraryChosen) j["libraryDirs"] = s.libraryDirs;
     j["recent"] = s.recent;
+    j["songOpen"] = s.songOpen;
     j["window"] = {{"x", s.windowX}, {"y", s.windowY}, {"w", s.windowW}, {"h", s.windowH}, {"maximised", s.maximised}};
     json files = json::object();
     for (const auto& [p, f] : s.files) {

@@ -15,7 +15,7 @@ namespace fw {
 
 struct Player::Device {
     ma_device device{};
-    bool open = false;
+    bool open = false, started = false;
 };
 
 Player::Player() : dev_(std::make_unique<Device>()) {}
@@ -109,7 +109,19 @@ bool Player::Open(const void* sf2, size_t size, std::string& err) {
         err = "couldn't start the sound output";
         return false;
     }
+    dev_->started = true;
     return true;
+}
+
+void Player::SetIdle(bool idle) {
+    // (Never under mu_: starting waits on the audio thread, which takes it.)
+    if (!dev_->open || dev_->started == !idle) return;
+    if (idle) {
+        ma_device_stop(&dev_->device);
+        dev_->started = false;
+    } else {
+        dev_->started = ma_device_start(&dev_->device) == MA_SUCCESS;
+    }
 }
 
 double Player::Latency() const {
@@ -239,6 +251,7 @@ void Player::Seek(double sec) {
 }
 
 void Player::Play() {
+    SetIdle(false);
     std::lock_guard<std::mutex> lock(mu_);
     if (playing_ || seq_.length <= 0) return;
     double end = to_ > from_ ? to_ : seq_.length;
@@ -304,6 +317,7 @@ void Player::SetRest(int count, bool bars) {
 }
 
 void Player::SetTestClick(bool on) {
+    if (on) SetIdle(false);
     std::lock_guard<std::mutex> lock(mu_);
     testOn_ = on;
     testClock_ = 0;

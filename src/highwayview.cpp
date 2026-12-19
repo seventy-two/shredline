@@ -257,8 +257,11 @@ void drawScroll(ImDrawList* dl, ImVec2 pos, ImVec2 size, const HighwayDraw& d) {
     const ImVec4 dark = ColourOf(0x111114);
 
     // The staff: rows as tall as fit, the play line a fifth of the way in.
-    const float topRoom = 64 * k, bottomRoom = 40 * k;
-    const float row = std::clamp((size.y - topRoom - bottomRoom) / float(n), 24 * k, 62 * k);
+    // Above it, room for the view's buttons, then the chords and sections
+    // over the staff; on a tall screen (a phone upright) the rows may be
+    // taller, to fill more of it.
+    const float topRoom = 108 * k, bottomRoom = 40 * k;
+    const float row = std::clamp((size.y - topRoom - bottomRoom) / float(n), 24 * k, (size.y > size.x * 1.2f ? 84 : 62) * k);
     const float staffH = row * float(n - 1);
     const float y0 = pos.y + topRoom + std::max(0.0f, (size.y - topRoom - bottomRoom - staffH) / 2);
     // The highest string at the top, as tab has it, or the lowest if flipped.

@@ -79,6 +79,7 @@ void App::scoreView(ImVec2 size) {
     scoreScrollY_ = ImGui::GetScrollY();
     scoreScrollX_ = ImGui::GetScrollX();
     scoreViewH_ = ImGui::GetWindowHeight();
+    scoreViewY_ = ImGui::GetWindowPos().y;
     scoreViewW_ = ImGui::GetWindowWidth();
     float header = headerHeight();
     ImVec2 origin = ImGui::GetCursorScreenPos();

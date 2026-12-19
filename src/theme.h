@@ -32,7 +32,7 @@ Theme NextTheme(Theme t);
 float ShadowOf(Theme t);
 
 // ApplyStyle sets ImGui's style for a theme at a UI scale.
-void ApplyStyle(Theme t, float scale);
+void ApplyStyle(Theme t, float scale, bool touch = false);
 
 inline ImU32 U32(const ImVec4& c, float alpha = 1) {
     return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, c.w * alpha));

@@ -39,7 +39,7 @@ float ShadowOf(Theme t) { return t == Theme::Light ? 0.16f : t == Theme::Oled ? 
 
 Theme NextTheme(Theme t) { return t == Theme::Dark ? Theme::Oled : t == Theme::Oled ? Theme::Light : Theme::Dark; }
 
-void ApplyStyle(Theme t, float scale) {
+void ApplyStyle(Theme t, float scale, bool touch) {
     const Palette& p = PaletteOf(t);
     ImGuiStyle style;
     ImGui::StyleColorsDark(&style);
@@ -61,6 +61,13 @@ void ApplyStyle(Theme t, float scale) {
     style.ItemInnerSpacing = ImVec2(6, 5);
     style.ScrollbarSize = 12;
     style.GrabMinSize = 10;
+    if (touch) {
+        // A finger needs more than a pointer: everything takes a touch a
+        // little way outside it, and slider handles are wider.
+        style.TouchExtraPadding = ImVec2(6, 6);
+        style.GrabMinSize = 22;
+        style.ScrollbarSize = 16;
+    }
     style.SelectableTextAlign = ImVec2(0, 0.5f);
     auto* c = style.Colors;
     ImVec4 none(0, 0, 0, 0);

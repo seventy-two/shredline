@@ -310,8 +310,24 @@ void App::separator() {
 }
 
 void App::tooltip(const char* text) {
-    // A finger has no hover: a tip would only stick after a tap.
-    if (text && !touch_ && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
+    if (!text) return;
+    bool show = false;
+    if (touch_) {
+        // A finger has no hover: the tip shows while it's held still on
+        // the item, and then letting go doesn't press it.
+        const ImGuiIO& io = ImGui::GetIO();
+        const ImGuiID id = ImGui::GetItemID();
+        const ImVec2 moved = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0);
+        if (ImGui::IsItemActive() && !panning_ && !dragging_ && io.MouseDownDuration[0] > 0.45f &&
+            std::fabs(moved.x) + std::fabs(moved.y) < 10 * scale_) {
+            heldTip_ = id;
+            ImGui::ClearActiveID();
+        }
+        show = id != 0 && heldTip_ == id && io.MouseDown[0];
+    } else {
+        show = ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled);
+    }
+    if (show) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9 * scale_, 6 * scale_));
         // Never dimmed, even on a button that's switched off.
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);

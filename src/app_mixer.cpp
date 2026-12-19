@@ -34,6 +34,15 @@ void App::mixer(ImVec2 size) {
     ImGui::PopFont();
     ImGui::SameLine();
     ImGui::TextDisabled("  changes playback only");
+    if (touch_ || compact_) {
+        // A close button at the top right (the toolbar's mixer button is
+        // hidden in More on a phone).
+        const ImVec2 back = ImGui::GetCursorScreenPos();
+        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 32 * k + 6 * k);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 7 * k);
+        if (iconButton("##mixclose", Icon::Close, false, "Close the mixer")) state_.mixerOpen = false;
+        ImGui::SetCursorScreenPos(back);
+    }
     ImGui::Dummy(ImVec2(0, 2 * k));
     float master = state_.masterVolume;
     // Values beside the sliders, where the grab can't cover them.
@@ -136,10 +145,12 @@ void App::mixer(ImVec2 size) {
             if (changed) player_.SetRecordingMix(m);
             if (localRecording()) {
                 ImGui::TextDisabled("%s", u8(fs::u8path(view_.recording).filename()).c_str());
-                if (ImGui::SmallButton(view_.sync.empty() ? "Sync it" : "Sync")) syncRequested_ = true;
+                // (Full-size on a touch screen, and Remove well away from Sync.)
+                auto button = [&](const char* label) { return touch_ ? ImGui::Button(label) : ImGui::SmallButton(label); };
+                if (button(view_.sync.empty() ? "Sync it" : "Sync")) syncRequested_ = true;
                 tooltip("Line the tab up with the recording: tap along, and nudge");
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Remove")) removeRecording();
+                ImGui::SameLine(0, (touch_ ? 28 : 8) * k);
+                if (button("Remove")) removeRecording();
             }
             ImGui::Dummy(ImVec2(0, 2 * k));
             ImVec2 a(stripAt.x - 14 * k, stripAt.y - 3 * k), b(stripAt.x + cw + 14 * k, ImGui::GetCursorScreenPos().y - 3 * k);
