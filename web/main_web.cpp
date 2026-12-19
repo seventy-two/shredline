@@ -12,16 +12,19 @@
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "app.h"
 #include "imgui.h"
@@ -34,8 +37,49 @@ namespace fs = std::filesystem;
 namespace {
 
 SDL_Window* window = nullptr;
+
+// pixelDensity is the canvas's pixels per CSS pixel.
+float pixelDensity() {
+    int w = 0, h = 0, pw = 0, ph = 0;
+    SDL_GetWindowSize(window, &w, &h);
+    SDL_GetWindowSizeInPixels(window, &pw, &ph);
+    return w > 0 && pw > 0 ? float(pw) / float(w) : 1.0f;
+}
 fw::Present present;  // the 10-bit frame, dithered to the window
 std::unique_ptr<fw::App> app;
+
+// pinch follows the fingers on the canvas: two of them moving apart or
+// together zoom, about the point between them.
+void pinch(const SDL_Event& e) {
+    struct Finger {
+        SDL_FingerID id;
+        float x, y;
+    };
+    static std::vector<Finger> down;
+    static float lastGap = 0;
+    auto at = std::find_if(down.begin(), down.end(), [&](const Finger& f) { return f.id == e.tfinger.fingerID; });
+    if (e.type == SDL_EVENT_FINGER_DOWN) {
+        if (at == down.end()) down.push_back({e.tfinger.fingerID, e.tfinger.x, e.tfinger.y});
+    } else if (e.type == SDL_EVENT_FINGER_MOTION) {
+        if (at != down.end()) at->x = e.tfinger.x, at->y = e.tfinger.y;
+    } else if (at != down.end()) {
+        down.erase(at);
+    }
+    if (!app) return;
+    int pw = 0, ph = 0;
+    SDL_GetWindowSizeInPixels(window, &pw, &ph);
+    if (down.size() < 2) {
+        if (lastGap > 0) app->Pinch(1, ImVec2(0, 0), false);
+        lastGap = 0;
+        return;
+    }
+    const float dx = (down[0].x - down[1].x) * float(pw), dy = (down[0].y - down[1].y) * float(ph);
+    const float gap = std::sqrt(dx * dx + dy * dy);
+    const ImVec2 mid((down[0].x + down[1].x) / 2 * float(pw), (down[0].y + down[1].y) / 2 * float(ph));
+    if (lastGap > 0 && gap > 0) app->Pinch(gap / lastGap, mid, true);
+    else app->Pinch(1, mid, true);
+    lastGap = gap;
+}
 bool ready = false;      // /data has been read back from IndexedDB
 double lastPersist = 0;  // when settings were last written out
 
@@ -263,8 +307,24 @@ void frame() {
     if (!ready) return;
     SDL_Event e;
     bool any = false;
+    // ImGui works in the canvas's own pixels, as on the desktop (where
+    // the app scales itself by the screen's density): the mouse comes in
+    // CSS pixels, so it's scaled up to match.
+    const float density = pixelDensity();
+    // A finger's taps come with made-up mouse events: while the last press
+    // was a finger, they're all the finger's.
+    const bool finger = EM_ASM_INT({ return Module.fwTouch | 0; }) != 0;
     while (SDL_PollEvent(&e)) {
         any = true;
+        if (e.type == SDL_EVENT_MOUSE_MOTION) e.motion.x *= density, e.motion.y *= density;
+        if (finger) {
+            if (e.type == SDL_EVENT_MOUSE_MOTION) e.motion.which = SDL_TOUCH_MOUSEID;
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) e.button.which = SDL_TOUCH_MOUSEID;
+            if (e.type == SDL_EVENT_MOUSE_WHEEL) e.wheel.which = SDL_TOUCH_MOUSEID;
+        }
+        if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION || e.type == SDL_EVENT_FINGER_UP ||
+            e.type == SDL_EVENT_FINGER_CANCELED)
+            pinch(e);
         ImGui_ImplSDL3_ProcessEvent(&e);
         if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) importFile(e.drop.data);
     }
@@ -301,8 +361,26 @@ void frame() {
     }
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
+    {
+        int pw = 0, ph = 0;
+        SDL_GetWindowSizeInPixels(window, &pw, &ph);
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(float(pw), float(ph));
+        io.DisplayFramebufferScale = ImVec2(1, 1);
+    }
     ImGui::NewFrame();
     app->Frame();
+    {
+        // Typing over (the box lost focus): the phone's keyboard goes.
+        static bool wanted = false;
+        const bool want = ImGui::GetIO().WantTextInput;
+        if (wanted && !want) EM_ASM({ const k = document.getElementById("kbd"); if (k && document.activeElement === k) k.blur(); });
+        // Typing wanted after a touch (a search box opening): Android
+        // brings its keyboard up for this; iOS waits for a tap on the box.
+        if (!wanted && want)
+            EM_ASM({ const k = Module.fwKbd && Module.fwKbd(); if (k && Module.fwTouch && document.activeElement !== k) { k.value = "\u00a0\u00a0"; k.focus({ preventScroll: true }); } });
+        wanted = want;
+    }
     ImGui::Render();
     int pw = 0, ph = 0;
     SDL_GetWindowSizeInPixels(window, &pw, &ph);
@@ -329,6 +407,20 @@ extern "C" {
 // fw_download is called once the page knows the desktop app to offer:
 // what for ("Windows" or "Linux", then its version if known).
 EMSCRIPTEN_KEEPALIVE void fw_download(const char* what) { platform.download = what ? what : ""; }
+
+// fw_text, fw_key and fw_want_text are a phone's keyboard (see the
+// page): what's typed, a key (0 Backspace, 1 Enter, 2 Escape, 3 Tab, 4 and
+// 5 left and right) down or up, and whether the app wants typing.
+EMSCRIPTEN_KEEPALIVE void fw_text(const char* text) {
+    if (app && text) ImGui::GetIO().AddInputCharactersUTF8(text);
+}
+
+EMSCRIPTEN_KEEPALIVE void fw_key(int which, int down) {
+    static const ImGuiKey keys[] = {ImGuiKey_Backspace, ImGuiKey_Enter, ImGuiKey_Escape, ImGuiKey_Tab, ImGuiKey_LeftArrow, ImGuiKey_RightArrow};
+    if (app && which >= 0 && which < int(std::size(keys))) ImGui::GetIO().AddKeyEvent(keys[which], down != 0);
+}
+
+EMSCRIPTEN_KEEPALIVE int fw_want_text() { return app && ImGui::GetIO().WantTextInput ? 1 : 0; }
 
 EMSCRIPTEN_KEEPALIVE void fw_ready(const char* open) {
     app = std::make_unique<fw::App>(&platform);

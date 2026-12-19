@@ -33,6 +33,9 @@
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
   @media (prefers-reduced-motion: reduce) { #loading .name, #loading .bar.waiting i { animation: none; } #loading { transition: none; } }
   #pick, #pickaudio { display: none; }
+  /* Focused to bring up a phone's keyboard; what's typed goes to the app. */
+  #kbd { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0;
+    font-size: 16px; /* (smaller and iOS zooms the page) */ }
 </style>
 </head>
 <body>
@@ -43,6 +46,7 @@
 </div>
 <canvas id="canvas" tabindex="-1"></canvas>
 <input id="pick" type="file" accept=".gp,.gpx,.gp5,.gp4,.gp3,.psarc,.mid,.midi">
+<input id="kbd" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true" tabindex="-1">
 <input id="pickaudio" type="file" accept=".mp3,.wav,.flac,.ogg,.oga,audio/mpeg,audio/wav,audio/flac,audio/ogg">
 <script>
   const statusEl = document.getElementById("status"), progressEl = document.getElementById("progress");
@@ -75,7 +79,44 @@
     Module.canvas.focus();
   });
   Module.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-  Module.canvas.addEventListener("pointerdown", () => Module.canvas.focus());
+  // Whether the last press was a finger (a tap is followed by made-up
+  // mouse events, which would say otherwise).
+  Module.fwTouch = 0;
+  Module.canvas.addEventListener("pointerdown", (e) => {
+    Module.fwTouch = e.pointerType === "touch" ? 1 : 0;
+    if (!Module.fwTouch) Module.canvas.focus();
+  });
+  // A phone's keyboard: SDL can't bring one up, so when the app wants
+  // typing a hidden box is focused (in the touch's own handler, as iOS
+  // asks), and what's typed into it is passed on. Its keys don't reach
+  // SDL as well, or they'd be typed twice.
+  const kbd = document.getElementById("kbd"), base = "\u00a0\u00a0";
+  kbd.value = base;
+  // SDL puts the page's other elements in a hidden box when the canvas
+  // fills it: this one is brought back out to be focused.
+  Module.fwKbd = () => { if (kbd.parentElement !== document.body) document.body.appendChild(kbd); return kbd; };
+  const key = (k, down) => Module._fw_key && Module._fw_key(k, down);
+  Module.canvas.addEventListener("touchend", () => {
+    if (!Module._fw_want_text) return;
+    // (Focused again even if it has focus: iOS shows its keyboard only
+    // for a focus in a touch's handler.)
+    if (Module._fw_want_text()) { Module.fwKbd(); kbd.blur(); kbd.value = base; kbd.focus({ preventScroll: true }); }
+    else if (document.activeElement === kbd) kbd.blur();
+  });
+  kbd.addEventListener("input", (e) => {
+    if (e.inputType && e.inputType.startsWith("delete")) { key(0, 1); key(0, 0); }
+    else {
+      const text = e.data != null ? e.data : kbd.value.replace(/\u00a0/g, "");
+      if (text) Module.ccall("fw_text", null, ["string"], [text]);
+    }
+    kbd.value = base;
+  });
+  const keys = { Backspace: 0, Enter: 1, Escape: 2, Tab: 3, ArrowLeft: 4, ArrowRight: 5 };
+  for (const type of ["keydown", "keyup"]) kbd.addEventListener(type, (e) => {
+    e.stopPropagation();
+    if (e.key in keys && e.key !== "Backspace") { e.preventDefault(); key(keys[e.key], type === "keydown" ? 1 : 0); }
+  });
+  kbd.addEventListener("keypress", (e) => e.stopPropagation());
   document.addEventListener("visibilitychange", () => { if (document.hidden && Module._fw_persist) Module._fw_persist(); });
   addEventListener("pagehide", () => { if (Module._fw_persist) Module._fw_persist(); });
 </script>

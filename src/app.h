@@ -149,6 +149,10 @@ public:
     void ReloadFonts();
     void SetScale(float s);
     float Scale() const { return scale_; }
+    // Pinch is two fingers on the screen: ratio is how far apart they are
+    // against the last call, about a point in window pixels; active false
+    // when they've lifted.
+    void Pinch(float ratio, ImVec2 at, bool active);
     // InCaption says whether a point (client pixels) drags the window.
     bool InCaption(float x, float y) const;
     // Animating is true while something moves (playing, a hover fading
@@ -257,6 +261,17 @@ private:
     void savePrompt();
     void helpSheet();
     void toast();
+    // Touch: a finger dragging scrolls whatever it's on (touchPan, after
+    // everything's drawn); compact is a phone-sized window.
+    void touchPan();
+    void moreMenu();
+    bool touch_ = false, compact_ = false;
+    void* panWindow_ = nullptr;
+    ImVec2 panStart_;
+    bool panning_ = false, panBlocked_ = false, pinching_ = false;
+    double pressAt_ = 0;
+    bool touchDown_ = false, touchSelect_ = false;  // a finger on the score; a long press selecting
+    int touchAnchor_ = 0, touchEnd_ = 0;
     // --- settings (app_settings.cpp) ---
     // settingsWindow is the Settings dialog (Ctrl+,): the sound delay and
     // its test, the theme, full screen, and the library's folders.
@@ -325,7 +340,7 @@ private:
     bool modified() const { return hist_.Version() != savedVersion_; }
 
     // --- widgets ---
-    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Search, Tick, Warn, Download, Settings, FullScreen };
+    enum class Icon { Open, Save, Play, Pause, Stop, Start, Loop, Metronome, CountIn, Mixer, Page, Line, Theme, Edit, Undo, Redo, Help, Minimise, Maximise, Restore, Close, Search, Tick, Warn, Download, Settings, FullScreen, More };
     bool iconButton(const char* id, Icon icon, bool active = false, const char* tip = nullptr, bool enabled = true);
     void drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col);
     bool pill(const char* label, bool active, const char* tip = nullptr);

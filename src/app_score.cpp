@@ -320,9 +320,21 @@ void App::scoreMouse(ImVec2 origin, bool hovered) {
                 setSelection(a, b);
                 return;
             }
-            dragging_ = true;
-            dragAnchor_ = h.tick;
-            dragStart_ = io.MousePos;
+            if (touch_) {
+                // A finger: a tap plays from there and a drag scrolls (see
+                // touchPan), so the selection waits for a long press.
+                touchDown_ = true;
+                touchSelect_ = false;
+                touchAnchor_ = h.tick;
+                touchEnd_ = onsetEnd(h);
+                dragStart_ = io.MousePos;
+                pressAt_ = now_;
+            } else {
+                touchSelect_ = false;
+                dragging_ = true;
+                dragAnchor_ = h.tick;
+                dragStart_ = io.MousePos;
+            }
             // The caret goes to the beat clicked, on its string.
             const Track& t = score_.tracks[size_t(h.track)];
             const Staff& st = t.staves[size_t(h.staff)];
@@ -351,9 +363,31 @@ void App::scoreMouse(ImVec2 origin, bool hovered) {
             pendingDigit_ = -1;
         }
     }
+    if (touchDown_ && pinching_) touchDown_ = false;
+    if (touchDown_) {
+        const float moved = std::fabs(io.MousePos.x - dragStart_.x) + std::fabs(io.MousePos.y - dragStart_.y);
+        if (!io.MouseDown[0]) {
+            touchDown_ = false;
+            if (!panning_ && moved <= 10 * scale_) {
+                if (vs_.hasSelection && (touchAnchor_ < vs_.selFrom || touchAnchor_ >= vs_.selTo)) clearSelection();
+                seekTick(touchAnchor_);
+            }
+        } else if (panning_ || moved > 10 * scale_) {
+            touchDown_ = false;
+        } else if (now_ - pressAt_ > 0.45) {
+            // Held still: select from here, and dragging stretches it.
+            touchDown_ = false;
+            touchSelect_ = true;
+            dragging_ = true;
+            dragAnchor_ = touchAnchor_;
+            vs_.hasSelection = true;
+            vs_.selFrom = touchAnchor_;
+            vs_.selTo = touchEnd_;
+        }
+    }
     if (dragging_) {
         Hit h = HitTest(score_, layout_, rel);
-        float moved = std::fabs(io.MousePos.x - dragStart_.x) + std::fabs(io.MousePos.y - dragStart_.y);
+        float moved = touchSelect_ ? 1e9f : std::fabs(io.MousePos.x - dragStart_.x) + std::fabs(io.MousePos.y - dragStart_.y);
         if (h.ok && moved > 6 * scale_) {
             int a = std::min(dragAnchor_, h.tick);
             int b = std::max(dragAnchor_, h.tick);

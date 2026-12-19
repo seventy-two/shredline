@@ -141,6 +141,7 @@ bool App::slider(const char* id, float* v, float lo, float hi, float width, ImU3
     ImVec2 at = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton(id, ImVec2(std::max(width, 20 * k), h));
     const bool hov = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    if (held) panBlocked_ = true;  // a finger on it slides it, not the page
     const float grabW = 9 * k, run = std::max(1.0f, width - grabW);
     bool changed = false;
     // A double-click is the caller's (it resets the value): the drag
@@ -309,7 +310,8 @@ void App::separator() {
 }
 
 void App::tooltip(const char* text) {
-    if (text && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
+    // A finger has no hover: a tip would only stick after a tap.
+    if (text && !touch_ && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9 * scale_, 6 * scale_));
         // Never dimmed, even on a button that's switched off.
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
@@ -451,6 +453,9 @@ void App::drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
         for (int i = 0; i < 4; i++) dl->AddCircleFilled(ImVec2(c.x - 0.78f * s + i * 0.52f * s, c.y), 0.17f * s + (i == 0 ? 0.09f * s : 0), col, 12);
         break;
     }
+    case Icon::More:
+        for (int i = -1; i <= 1; i++) dl->AddCircleFilled(ImVec2(c.x, c.y + i * 0.62f * s), 0.19f * s, col, 12);
+        break;
     case Icon::Mixer:
         for (int i = -1; i <= 1; i++) {
             V(i * 0.62f, -0.9f, 0.9f, tw > 1 ? tw - 1 : 1);

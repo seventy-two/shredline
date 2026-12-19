@@ -528,7 +528,7 @@ void App::openDialog() {
     }
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%d tabs", int(files_.size()));
+    ImGui::TextDisabled(files_.size() == 1 ? "%d tab" : "%d tabs", int(files_.size()));
     {
         // What the keys do, if there's room for it.
         const float right = ImGui::GetWindowContentRegionMax().x - 80 * k - 16 * k;
@@ -754,8 +754,10 @@ void App::toast() {
     const float in = fx::EaseOut(float(age / 0.22));
     float alpha = float(std::min(1.0, (4.5 - age) / 0.4)) * in;
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImVec2 ts = ImGui::CalcTextSize(toast_.c_str());
     const float iconW = 26 * k;
+    // Wrapped to fit a narrow window.
+    const float wrap = std::min(ImGui::CalcTextSize(toast_.c_str()).x, vp->Size.x - 24 * k - iconW - 34 * k);
+    ImVec2 ts = ImGui::CalcTextSize(toast_.c_str(), nullptr, false, wrap);
     ImVec2 size(ts.x + iconW + 34 * k, ts.y + 20 * k);
     ImVec2 at(std::round(vp->Pos.x + (vp->Size.x - size.x) / 2), std::round(vp->Pos.y + vp->Size.y - size.y - (kStatusH + 22) * k + (1 - in) * 14 * k));
     ImVec2 b(at.x + size.x, at.y + size.y);
@@ -769,7 +771,64 @@ void App::toast() {
     ImVec2 ic(std::round(at.x + 22 * k), std::round(at.y + size.y / 2));
     dl->AddCircleFilled(ic, 9 * k, U32(tone, 0.22f * alpha), 20);
     drawIcon(dl, toastError_ ? Icon::Warn : Icon::Tick, ic, 6 * k, U32(tone, alpha));
-    dl->AddText(ImVec2(at.x + 18 * k + iconW, at.y + 10 * k), U32(p.text, alpha), toast_.c_str());
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(at.x + 18 * k + iconW, at.y + 10 * k), U32(p.text, alpha), toast_.c_str(), nullptr, wrap + 1);
+}
+
+// touchPan scrolls what a finger drags, as a phone does: the nearest
+// window under where it went down that can scroll. Not while something
+// else takes the drag (a slider, a selection on the score, two fingers),
+// and once it's scrolling, the button it started on doesn't click.
+void App::touchPan() {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiIO& io = ImGui::GetIO();
+    if (!touch_ || pinching_) {
+        panning_ = false;
+        panWindow_ = nullptr;
+        panBlocked_ = false;
+        return;
+    }
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        ImGuiWindow* w = g.HoveredWindow;
+        while (w && w->ScrollMax.x <= 0 && w->ScrollMax.y <= 0 && w->ParentWindow && !(w->Flags & ImGuiWindowFlags_Popup)) w = w->ParentWindow;
+        panWindow_ = w && (w->ScrollMax.x > 0 || w->ScrollMax.y > 0) ? w : nullptr;
+        panStart_ = io.MousePos;
+        panning_ = false;
+        panBlocked_ = false;
+        pressAt_ = now_;
+    }
+    if (!io.MouseDown[0]) {
+        panning_ = false;
+        panWindow_ = nullptr;
+        panBlocked_ = false;
+        return;
+    }
+    if (dragging_) panBlocked_ = true;
+    auto* w = static_cast<ImGuiWindow*>(panWindow_);
+    if (!w || panBlocked_) return;
+    if (!panning_) {
+        const float moved = std::fabs(io.MousePos.x - panStart_.x) + std::fabs(io.MousePos.y - panStart_.y);
+        if (moved < 10 * scale_) return;
+        panning_ = true;
+        ImGui::ClearActiveID();
+    }
+    if (w->ScrollMax.y > 0) ImGui::SetScrollY(w, std::clamp(w->Scroll.y - io.MouseDelta.y, 0.0f, w->ScrollMax.y));
+    if (w->ScrollMax.x > 0) ImGui::SetScrollX(w, std::clamp(w->Scroll.x - io.MouseDelta.x, 0.0f, w->ScrollMax.x));
+    lastUserScroll_ = now_;
+    glideY_ = -1;
+}
+
+void App::Pinch(float ratio, ImVec2 at, bool active) {
+    pinching_ = active;
+    if (!active || !loaded_ || !(ratio > 0)) return;
+    (void)at;
+    if (view_.highway) {
+        // Spread: less of what's coming, wider.
+        if (state_.highwayStyle == HighwayStyle::Scroll) state_.scrollSpeed = std::clamp(state_.scrollSpeed * ratio, kScrollSpeedMin, kScrollSpeedMax);
+        else state_.highwayAhead = std::clamp(state_.highwayAhead / ratio, kAheadMin, kAheadMax);
+    } else {
+        state_.zoom = std::clamp(state_.zoom * ratio, kZoomMin, kZoomMax);
+        layoutDirty_ = true;
+    }
 }
 
 }  // namespace fw

@@ -239,6 +239,15 @@ void App::highwayEnd(ImVec2 at, ImVec2 size, int track, bool scroll) {
             player_.Seek(std::clamp(player_.Position() - double(io.MouseWheel) * beat, 0.0, seq_.length));
         }
     }
+    // A finger drags the song along: down (or left, scrolling) brings
+    // what's coming closer, a beat for every 60 points.
+    if (touch_ && !pinching_ && ImGui::IsWindowHovered() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 8 * k)) {
+        const float d = scroll ? -io.MouseDelta.x : io.MouseDelta.y;
+        if (d != 0) {
+            double beat = std::max(0.05, seq_.BeatSecAt(score_, player_.Position()));
+            player_.Seek(std::clamp(player_.Position() + double(d) / (60 * k) * beat, 0.0, seq_.length));
+        }
+    }
     chromeShadow(ImGui::GetWindowDrawList(), at, size);
     highwayTrackPicker(ImVec2(std::round(at.x + 14 * k), std::round(at.y + 10 * k)), at.x + size.x - hwStyleW_ - 28 * k, track);
 }

@@ -111,7 +111,7 @@ WEB_CXXFLAGS := $(EMFLAGS) -std=c++17 -Wall -Wextra -Wno-unused-parameter -Wno-m
 WEB_SRC := $(CORE) $(CORE_X) $(IMGUI) $(filter-out linux/main_linux.cpp,$(APP)) web/main_web.cpp
 webobj = $(patsubst %.c,$(WEB_OUT)/%.o,$(patsubst %.cpp,$(WEB_OUT)/%.o,$(1)))
 WEB_LDFLAGS := $(EMFLAGS) -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB \
-	-lidbfs.js -sEXPORTED_FUNCTIONS=_main,_fw_ready,_fw_import,_fw_persist,_fw_download,_fw_fetched,_fw_fetchprogress \
+	-lidbfs.js -sEXPORTED_FUNCTIONS=_main,_fw_ready,_fw_import,_fw_persist,_fw_download,_fw_fetched,_fw_fetchprogress,_fw_text,_fw_key,_fw_want_text \
 	-sEXPORTED_RUNTIME_METHODS=ccall,FS,UTF8ToString,HEAPU8 --shell-file web/shell.html \
 	--preload-file res/sonivox.sf2@/res/sonivox.sf2 \
 	--preload-file $(FONTS)/DejaVuSans.ttf@/fonts/DejaVuSans.ttf \

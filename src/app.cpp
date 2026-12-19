@@ -607,6 +607,12 @@ void App::Frame() {
         files_ = scan_.get();
         scanned_ = true;
     }
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        touch_ = io.MouseSource == ImGuiMouseSource_TouchScreen;
+        const ImVec2 ds = io.DisplaySize;
+        compact_ = ds.x < 760 * scale_ || ds.y < 520 * scale_;
+    }
     speedRamp();
     lyricsPoll();
     soundFontPoll();
@@ -625,7 +631,8 @@ void App::Frame() {
     if (plat_->FullScreen()) captionH_ = 0;
     else titleBar();
     toolbar();
-    if (loaded_ && score_.Bars() > 1) overview();
+    // (A phone on its side hasn't the height for the song's map.)
+    if (loaded_ && score_.Bars() > 1 && ImGui::GetIO().DisplaySize.y >= 520 * scale_) overview();
     float bodyH = ImGui::GetContentRegionAvail().y - kStatusH * scale_;
     float mixerW = state_.mixerOpen && loaded_ ? kMixerW * scale_ : 0;
     float avail = ImGui::GetContentRegionAvail().x;
@@ -679,6 +686,7 @@ void App::Frame() {
     lyricsWindow();
     syncWindow();
     toast();
+    touchPan();
 }
 
 }  // namespace fw

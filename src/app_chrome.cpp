@@ -78,6 +78,9 @@ void App::titleBar() {
     dl->AddText(ImVec2(o.x + 36 * k, ty), U32(p.text), title.c_str());
     float x = o.x + 36 * k + ImGui::CalcTextSize(title.c_str()).x + 14 * k;
     ImGui::PopFont();
+    // The song's name stops short of the window's buttons.
+    const float buttonsW = 46 * k * (plat_->WindowButtons() ? 4.0f : 1.0f);
+    dl->PushClipRect(o, ImVec2(o.x + w - buttonsW - 6 * k, o.y + h), true);
     if (loaded_) {
         // The artist quietly, then the song.
         std::string name = score_.title.empty() ? u8(fs::u8path(path_).stem()) : score_.title;
@@ -91,6 +94,7 @@ void App::titleBar() {
         // Unsaved changes: a dot in the accent colour.
         if (modified()) dl->AddCircleFilled(ImVec2(x + 10 * k, o.y + h / 2 + 1 * k), 3 * k, U32(p.accent), 12);
     }
+    dl->PopClipRect();
     // Window buttons: full screen, then the usual three where the window
     // is the app's (not in a browser).
     const float bw = 46 * k;
@@ -140,7 +144,9 @@ void App::toolbar() {
     // starts the next group (width, in unscaled pixels) after a separator,
     // or on a new row if it wouldn't fit.
     int rows = 1;
-    const float limit = o.x + w - 10 * k - 112 * k;  // settings, theme and help stay on the first row
+    // (A phone-sized window keeps the essentials and puts the rest in a
+    // menu at the end of the first row.)
+    const float limit = o.x + w - 10 * k - (compact_ ? 40 : 112) * k;  // settings, theme and help stay on the first row
     auto group = [&](float width) {
         ImGui::SameLine(0, 0);
         float x = ImGui::GetCursorScreenPos().x;
@@ -154,11 +160,13 @@ void App::toolbar() {
     };
 
     if (iconButton("##open", Icon::Open, false, "Open a tab (Ctrl+O)")) openRequested_ = true;
-    ImGui::SameLine();
-    if (iconButton("##save", Icon::Save, false, "Save as .gp (Ctrl+S)", loaded_ && modified())) save();
+    if (!compact_) {
+        ImGui::SameLine();
+        if (iconButton("##save", Icon::Save, false, "Save as .gp (Ctrl+S)", loaded_ && modified())) save();
+    }
     // The shown track's tuning, beside the position.
     std::string tuneBar;
-    if (loaded_ && !view_.tracks.empty()) {
+    if (loaded_ && !view_.tracks.empty() && !compact_) {
         // On the highway, the part it shows; no tuning for keys, whose
         // strings are only make-believe.
         int shown = view_.highway && highwayTrack() >= 0 ? highwayTrack() : view_.tracks[0].track;
@@ -194,7 +202,7 @@ void App::toolbar() {
     const float timeAllW = ImGui::CalcTextSize(widest(timeAll).c_str()).x;
     const float tuneW = tuneBar.empty() ? 0 : ImGui::CalcTextSize(tuneBar.c_str()).x + 21 * k;
     const float readW = 10 * k + barLabelW + barNowW + barAllW + (timeAll.empty() ? 0 : 14 * k + timeNowW + timeAllW) + 10 * k + tuneW;
-    group(3 * 32 + 2 * 4 + 8 + readW / k);
+    group((compact_ ? 2 * 32 + 4 : 3 * 32 + 2 * 4) + 8 + readW / k);
     if (iconButton("##start", Icon::Start, false, "To the start (Home)", loaded_)) {
         player_.Seek(selectionStart());
         wantScrollY_ = vs_.hasSelection ? -1.0f : 0.0f;
@@ -208,8 +216,10 @@ void App::toolbar() {
         if (glow > 0 && state_.theme != Theme::Light) fx::Glow(dl, ImVec2(at.x + 16 * k, at.y + 16 * k), 34 * k, 26 * k, U32(p.accent, 0.2f * glow));
     }
     if (iconButton("##play", playing ? Icon::Pause : Icon::Play, playing, playing ? "Pause (Space)" : "Play (Space)", loaded_)) togglePlay();
-    ImGui::SameLine();
-    if (iconButton("##stop", Icon::Stop, false, "Stop", loaded_)) stop();
+    if (!compact_) {
+        ImGui::SameLine();
+        if (iconButton("##stop", Icon::Stop, false, "Stop", loaded_)) stop();
+    }
     ImGui::SameLine(0, 8 * k);
     {
         ImVec2 at = ImGui::GetCursorScreenPos();
@@ -251,7 +261,7 @@ void App::toolbar() {
             tooltip(("Tuning of " + score_.tracks[size_t(view_.tracks[0].track)].name + ", low string first").c_str());
         }
     }
-    group(246);
+    group(compact_ ? 150 : 246);
     if (iconButton("##loop", Icon::Loop, loop_, vs_.hasSelection ? "Loop the selection (Ctrl+L)" : "Loop the song (Ctrl+L)", loaded_)) {
         loop_ = !loop_;
         applyRange();
@@ -287,10 +297,12 @@ void App::toolbar() {
         state_.metronome = !state_.metronome;
         player_.SetClick(state_.metronome);
     }
-    ImGui::SameLine();
-    if (iconButton("##count", Icon::CountIn, state_.countIn, "Count in a bar first (C)")) {
-        state_.countIn = !state_.countIn;
-        player_.SetCountIn(state_.countIn);
+    if (!compact_) {
+        ImGui::SameLine();
+        if (iconButton("##count", Icon::CountIn, state_.countIn, "Count in a bar first (C)")) {
+            state_.countIn = !state_.countIn;
+            player_.SetCountIn(state_.countIn);
+        }
     }
     ImGui::SameLine(0, 6 * k);
     {
@@ -299,8 +311,8 @@ void App::toolbar() {
         if (pill(buf, std::fabs(speed_ - 1) > 0.001 || rampOn_, "Speed")) ImGui::OpenPopup("speed");
         speedPopup();
     }
-    ImGui::SameLine(0, 4 * k);
-    {
+    if (!compact_) ImGui::SameLine(0, 4 * k);
+    if (!compact_) {
         char buf[48];
         std::snprintf(buf, sizeof buf, "%+d st##tr", transpose_);
         if (transpose_ == 0) std::snprintf(buf, sizeof buf, "Pitch##tr");
@@ -344,7 +356,8 @@ void App::toolbar() {
         if (loaded_ && view_.tracks.size() == 1) {
             const Track& tr = score_.tracks[size_t(view_.tracks[0].track)];
             label = tr.name.empty() ? "Track " + std::to_string(view_.tracks[0].track + 1) : tr.name;
-            if (label.size() > 22) label = label.substr(0, 20) + "\xE2\x80\xA6";
+            const size_t most = compact_ ? 14 : 22;
+            if (label.size() > most) label = label.substr(0, most - 2) + "\xE2\x80\xA6";
         } else if (loaded_) {
             label = std::to_string(view_.tracks.size()) + " tracks";
         }
@@ -353,7 +366,9 @@ void App::toolbar() {
         bool trackMenu = !(loaded_ && view_.highway);
         float w = trackMenu ? ImGui::CalcTextSize(label.c_str(), nullptr, true).x + 28 * k : 0;
         float views = 6;
-        for (const char* nm : {"Tab", "Both", "Notation", "Highway"}) views += ImGui::CalcTextSize(nm).x / k + 20;
+        if (compact_) views += ImGui::CalcTextSize("Notation").x / k + 34;
+        else
+            for (const char* nm : {"Tab", "Both", "Notation", "Highway"}) views += ImGui::CalcTextSize(nm).x / k + 20;
         group(w / k + views);
         if (trackMenu) {
             if (pill(label.c_str(), false, "Tracks shown (Tab / Shift+Tab: next / previous, F3: all)") && loaded_) ImGui::OpenPopup("tracks");
@@ -371,8 +386,40 @@ void App::toolbar() {
             }
         const char* names[4] = {"Tab##vm", "Both##vm", "Notation##vm", "Highway##vm"};
         const char* tips[3] = {"Tab only", "Notation above tab", "Standard notation only"};
+        if (compact_) {
+            // One pill naming the view, with the four in a list.
+            const int shown = view_.highway ? 3 : mode < 0 ? 0 : std::min(mode, 2);
+            const char* now[4] = {"Tab", "Both", "Notation", "Highway"};
+            std::string lab = std::string(now[shown]) + "     ##vmc";
+            if (pill(lab.c_str(), false, "The view") && loaded_) ImGui::OpenPopup("views");
+            {
+                // Its arrow, drawn (the font hasn't one).
+                const ImVec2 r = ImGui::GetItemRectMax(), l = ImGui::GetItemRectMin();
+                const ImVec2 c(std::round(r.x - 14 * k), std::round((l.y + r.y) / 2));
+                dl->AddTriangleFilled(ImVec2(c.x - 4 * k, c.y - 2 * k), ImVec2(c.x + 4 * k, c.y - 2 * k), ImVec2(c.x, c.y + 3 * k),
+                                      U32(loaded_ ? p.text : p.muted, 0.7f));
+            }
+            popupFade("views");
+            if (!ImGui::BeginPopup("views")) {
+                popupClosed("views");
+            } else {
+                popupBegun("views");
+                for (int m = 0; m < 4; m++) {
+                    const bool can = m == 3 || mode != -1;
+                    if (ImGui::Selectable(now[m], shown == m, can ? 0 : ImGuiSelectableFlags_Disabled, ImVec2(160 * k, 30 * k))) {
+                        if (m == 3) setHighway(true);
+                        else {
+                            setHighway(false);
+                            setNotation(m);
+                        }
+                    }
+                }
+                ImGui::EndPopup();
+                ImGui::PopStyleVar();
+            }
+        }
         // The four views are one control: a faint frame holds them together.
-        {
+        if (!compact_) {
             ImVec2 at = ImGui::GetCursorScreenPos();
             float cw = 0;
             for (const char* nm : names) cw += ImGui::CalcTextSize(nm, nullptr, true).x + 20 * k;
@@ -380,17 +427,31 @@ void App::toolbar() {
             dl->AddRectFilled(a, b, U32(p.frame, state_.theme == Theme::Light ? 0.7f : 0.45f));
             dl->AddRect(a, b, U32(p.border, 0.7f), 0, 0, 1);
         }
-        ImGui::BeginDisabled(mode == -1);
-        for (int m = 0; m < 3; m++) {
+        if (!compact_) ImGui::BeginDisabled(mode == -1);
+        for (int m = 0; m < 3 && !compact_; m++) {
             if (m) ImGui::SameLine(0, 0);
             if (pill(names[m], mode == m && !view_.highway, tips[m])) {
                 setHighway(false);
                 setNotation(m);
             }
         }
-        ImGui::EndDisabled();
-        ImGui::SameLine(0, 0);
-        if (pill(names[3], view_.highway, "Highway: notes coming towards you (H; Shift+H for its style)") && loaded_) setHighway(!view_.highway);
+        if (!compact_) {
+            ImGui::EndDisabled();
+            ImGui::SameLine(0, 0);
+            if (pill(names[3], view_.highway, "Highway: notes coming towards you (H; Shift+H for its style)") && loaded_) setHighway(!view_.highway);
+        }
+    }
+    if (compact_) {
+        // The rest, in a menu at the end of the first row.
+        ImGui::SetCursorScreenPos(ImVec2(o.x + w - 10 * k - 32 * k, o.y + (h - 32 * k) / 2));
+        if (iconButton("##more", Icon::More, ImGui::IsPopupOpen("more"), "More")) ImGui::OpenPopup("more");
+        moreMenu();
+        ImGui::PopStyleVar();
+        float total = h * float(rows);
+        dl->AddLine(ImVec2(o.x, o.y + total - 1), ImVec2(o.x + w, o.y + total - 1), U32(p.border), 1);
+        ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + total));
+        ImGui::Dummy(ImVec2(0, 0));
+        return;
     }
     group(80);
     if (iconButton("##view", view_.horizontal ? Icon::Line : Icon::Page, false,
@@ -439,6 +500,68 @@ void App::toolbar() {
     dl->AddLine(ImVec2(o.x, o.y + total - 1), ImVec2(o.x + w, o.y + total - 1), U32(p.border), 1);
     ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + total));
     ImGui::Dummy(ImVec2(0, 0));
+}
+
+// moreMenu is the compact toolbar's menu: what doesn't fit on a phone.
+void App::moreMenu() {
+    const float k = scale_;
+    popupFade("more");
+    if (!ImGui::BeginPopup("more")) {
+        popupClosed("more");
+        return;
+    }
+    popupBegun("more");
+    const ImVec2 row(220 * k, 30 * k);
+    auto item = [&](const char* label, bool on = false, bool enabled = true) {
+        return ImGui::Selectable(label, on, enabled ? 0 : ImGuiSelectableFlags_Disabled, row);
+    };
+    if (item("Save as .gp", false, loaded_ && modified())) save();
+    if (item("Stop", false, loaded_)) stop();
+    if (item("Count in a bar first", state_.countIn)) {
+        state_.countIn = !state_.countIn;
+        player_.SetCountIn(state_.countIn);
+    }
+    {
+        char buf[48];
+        std::snprintf(buf, sizeof buf, transpose_ == 0 ? "Transpose: none" : "Transpose: %+d", transpose_);
+        if (ImGui::BeginMenu(buf, loaded_)) {
+            for (int t = -kTransposeMax; t <= kTransposeMax; t++) {
+                char nm[24];
+                std::snprintf(nm, sizeof nm, t == 0 ? "None" : "%+d semitone%s", t, std::abs(t) == 1 ? "" : "s");
+                if (ImGui::Selectable(nm, transpose_ == t, 0, ImVec2(160 * k, 26 * k))) {
+                    transpose_ = t;
+                    player_.SetTranspose(t);
+                }
+            }
+            ImGui::EndMenu();
+        }
+    }
+    ImGui::Separator();
+    if (item(view_.horizontal ? "Pages" : "One long line", false, loaded_)) {
+        view_.horizontal = !view_.horizontal;
+        layoutDirty_ = true;
+    }
+    if (item("Mixer", state_.mixerOpen, loaded_)) state_.mixerOpen = !state_.mixerOpen;
+    if (item("Edit", editMode_, loaded_)) {
+        editMode_ = !editMode_;
+        if (editMode_) {
+            ClampCaret(score_, caret_);
+            setHighway(false);
+        }
+    }
+    if (item("Undo", false, hist_.CanUndo()) && hist_.Undo(score_, caret_)) afterEdit();
+    if (item("Redo", false, hist_.CanRedo()) && hist_.Redo(score_, caret_)) afterEdit();
+    ImGui::Separator();
+    if (item("Settings")) settingsRequested_ = true;
+    {
+        const char* now = state_.theme == Theme::Dark ? "Theme: dark" : state_.theme == Theme::Oled ? "Theme: OLED black" : "Theme: light";
+        if (ImGui::Selectable(now, false, ImGuiSelectableFlags_NoAutoClosePopups, row)) state_.theme = NextTheme(state_.theme);
+    }
+    if (item("Keyboard shortcuts")) helpRequested_ = true;
+    if (const std::string dlFor = plat_->Download(); !dlFor.empty())
+        if (item(("Download Shredline" + downloadText(dlFor)).c_str())) plat_->StartDownload();
+    ImGui::EndPopup();
+    ImGui::PopStyleVar();
 }
 
 // --- the start screen ---
@@ -540,14 +663,24 @@ void App::emptyState(ImVec2 size) {
         const char* after = "searches your music, or drop a tab, MIDI or Rocksmith file here.";
         const float capW = keycaps(dl, ImVec2(0, 0), "Ctrl+O", true);
         const float w = ImGui::CalcTextSize(before).x + 8 * k + capW + 8 * k + ImGui::CalcTextSize(after).x;
-        float x = std::round(cx - w / 2);
-        dl->AddText(ImVec2(x, y), U32(p.muted, in), before);
-        x += ImGui::CalcTextSize(before).x + 8 * k;
-        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, in);
-        x += keycaps(dl, ImVec2(x, y - 3 * k), "Ctrl+O") + 8 * k;
-        ImGui::PopStyleVar();
-        dl->AddText(ImVec2(x, y), U32(p.muted, in), after);
-        y += 34 * k;
+        if (w > size.x - 32 * k || touch_) {
+            // Too narrow (or no keyboard): just what it opens.
+            const char* say = "Open a Guitar Pro tab, MIDI or Rocksmith file.";
+            const float sw = std::min(ImGui::CalcTextSize(say).x, size.x - 32 * k);
+            ImVec2 ts = ImGui::CalcTextSize(say, nullptr, false, sw);
+            ImGui::GetFont()->RenderText(dl, ImGui::GetFontSize(), ImVec2(std::round(cx - sw / 2), y), U32(p.muted, in),
+                                         ImVec4(o.x, o.y, o.x + size.x, o.y + size.y), say, nullptr, sw);
+            y += ts.y + 16 * k;
+        } else {
+            float x = std::round(cx - w / 2);
+            dl->AddText(ImVec2(x, y), U32(p.muted, in), before);
+            x += ImGui::CalcTextSize(before).x + 8 * k;
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, in);
+            x += keycaps(dl, ImVec2(x, y - 3 * k), "Ctrl+O") + 8 * k;
+            ImGui::PopStyleVar();
+            dl->AddText(ImVec2(x, y), U32(p.muted, in), after);
+            y += 34 * k;
+        }
     }
     // The one bright button in the app.
     {
