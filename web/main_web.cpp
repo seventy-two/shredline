@@ -175,6 +175,7 @@ public:
         EM_ASM({ document.getElementById("pick").click(); });
         return false;  // the page calls fw_import when a file is chosen
     }
+    bool PicksLater() override { return true; }
     bool CanPickAudio() override { return true; }
     bool PickAudio(std::string&) override {
         EM_ASM({ document.getElementById("pickaudio").click(); });

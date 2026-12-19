@@ -158,18 +158,22 @@ bool App::highwayButtons(ImVec2 at, ImVec2 size, const HighwayButtons& ids) {
     // are; Notes and View are a button each beside it.
     const float notesW = ImGui::CalcTextSize("Notes").x + 20 * k, viewW = ImGui::CalcTextSize("View    ").x + 20 * k, gap = 9 * k;
     const float extraW = ids.extra ? ImGui::CalcTextSize(ids.extra, nullptr, true).x + 20 * k + gap : 0;
-    const float w = (ids.styles ? sw + gap + notesW + gap + viewW : notesW + gap + viewW) + extraW, ph = ImGui::GetFontSize() + 14 * k;
+    // Too narrow for them beside the track's name (a phone): the styles go
+    // at the top of View's list instead.
+    const bool stylesListed = ids.styles && notesW + gap + viewW + extraW + sw + gap + 180 * k > size.x - 42 * k;
+    const bool stylesShown = ids.styles && !stylesListed;
+    const float w = (stylesShown ? sw + gap + notesW + gap + viewW : notesW + gap + viewW) + extraW, ph = ImGui::GetFontSize() + 14 * k;
     hwStyleW_ = w;
     ImVec2 pa(std::round(at.x + size.x - w - 14 * k), std::round(at.y + 10 * k));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     auto frame = [&](float x, float fw) { floatFrame(dl, ImVec2(x - 1, pa.y - 1), ImVec2(x + fw + 1, pa.y + ph + 1)); };
-    const float notesX = (ids.styles ? pa.x + sw + gap : pa.x) + extraW;
-    if (ids.styles) frame(pa.x, sw);
+    const float notesX = (stylesShown ? pa.x + sw + gap : pa.x) + extraW;
+    if (stylesShown) frame(pa.x, sw);
     if (ids.extra) frame(notesX - extraW, extraW - gap);
     frame(notesX, notesW);
     frame(notesX + notesW + gap, viewW);
     ImGui::SetCursorScreenPos(pa);
-    if (ids.styles) {
+    if (stylesShown) {
         for (int i = 0; i < kHighwayStyles; i++) {
             if (i) ImGui::SameLine(0, 0);
             if (pill(names[i], state_.highwayStyle == HighwayStyle(i), tips[i])) state_.highwayStyle = HighwayStyle(i);
@@ -196,6 +200,15 @@ bool App::highwayButtons(ImVec2 at, ImVec2 size, const HighwayButtons& ids) {
     }
     popupBegun(ids.list);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * k, 8 * k));
+    if (stylesListed) {
+        ImGui::TextDisabled("Style");
+        static const char* plain[kHighwayStyles] = {"Lanes", "Fretboard", "Scroll"};
+        for (int i = 0; i < kHighwayStyles; i++) {
+            if (i) ImGui::SameLine(0, 0);
+            if (pill(plain[i], state_.highwayStyle == HighwayStyle(i), nullptr)) state_.highwayStyle = HighwayStyle(i);
+        }
+        ImGui::Separator();
+    }
     return true;
 }
 

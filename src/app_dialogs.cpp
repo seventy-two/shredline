@@ -422,7 +422,9 @@ void App::openDialog() {
         wdl->AddRect(a, b, U32(p.accent, 0.7f * fade), 0, 0, 1);
         drawIcon(wdl, Icon::Search, ImVec2(std::round(a.x + 20 * k), std::round(a.y + bh / 2)), 7.5f * k, U32(p.muted, fade));
         ImGui::SetCursorScreenPos(ImVec2(a.x + 30 * k, a.y));
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        // (Not on a touch screen: there it'd bring up the keyboard over
+        // the list before anyone asked to search.)
+        if (ImGui::IsWindowAppearing() && !touch_) ImGui::SetKeyboardFocusHere();
         char buf[256];
         std::snprintf(buf, sizeof buf, "%s", query_.c_str());
         ImGui::SetNextItemWidth(bw - 34 * k);
@@ -519,6 +521,9 @@ void App::openDialog() {
     if (ImGui::Button("Browse\xE2\x80\xA6")) {
         std::string path;
         if (plat_->PickFile(path)) chosen = path;
+        // (A picker that answers later, the browser's or Android's, opens
+        // the file itself: this window's done either way.)
+        else if (plat_->PicksLater()) ImGui::CloseCurrentPopup();
     }
     bool folders = false;
     if (plat_->Folders()) {

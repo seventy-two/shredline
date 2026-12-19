@@ -82,6 +82,9 @@ public:
     // PickAudio shows an open dialog for an audio file (a recording to play
     // along with); CanPickAudio is whether there's one. In the browser the
     // file chosen comes through Drop instead, so it gives false.
+    // PicksLater: PickFile and PickAudio show a picker that answers later
+    // (through Drop), not one that waits for the answer.
+    virtual bool PicksLater() { return false; }
     virtual bool CanPickAudio() { return false; }
     virtual bool PickAudio(std::string& path) { return false; }
     // Audio is false to play nothing (tests): the app renders silently instead.
