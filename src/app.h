@@ -272,6 +272,9 @@ private:
     // everything's drawn); compact is a phone-sized window.
     void touchPan();
     void moreMenu();
+    void zoomControl(const char* id);
+    float zoomControlWidth() const;
+    float zoomControlHeight() const;
     bool touch_ = false, compact_ = false;
     void* panWindow_ = nullptr;
     ImVec2 panStart_;

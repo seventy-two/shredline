@@ -1141,11 +1141,13 @@ void App::statusBar() {
         for (bool b : vs_.badBars) bad += b;
         if (bad) put(std::to_string(bad) + (bad == 1 ? " bar doesn't" : " bars don't") + " add up", U32(p.warn));
     }
-    // Zoom on the right.
-    char z[32];
-    std::snprintf(z, sizeof z, "%d%%", int(std::lround(state_.zoom * 100)));
-    ImVec2 zs = ImGui::CalcTextSize(z);
-    dl->AddText(ImVec2(o.x + w - zs.x - 16 * k, ty), U32(p.muted), z);
+    // The score's zoom on the right, with a step either side (not on the
+    // highway, which zooms by how far ahead it shows).
+    if (loaded_ && !view_.highway) {
+        ImGui::SetCursorScreenPos(ImVec2(std::round(o.x + w - zoomControlWidth() - 10 * k), std::round(o.y + (h - zoomControlHeight()) / 2)));
+        zoomControl("status");
+    }
+    ImGui::SetCursorScreenPos(o);
     ImGui::Dummy(ImVec2(w, h));
 }
 

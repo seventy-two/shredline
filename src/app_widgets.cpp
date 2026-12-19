@@ -324,6 +324,41 @@ void App::tooltip(const char* text) {
     }
 }
 
+// zoomControl is the score's zoom: a step down, the zoom (which, clicked,
+// goes back to 100%) and a step up.
+// (Bigger for a finger: the buttons are 28 points square on a touch screen.)
+float App::zoomControlHeight() const { return touch_ ? std::max(ImGui::GetFrameHeight(), std::round(28 * scale_)) : ImGui::GetFrameHeight(); }
+
+float App::zoomControlWidth() const {
+    const ImGuiStyle& st = ImGui::GetStyle();
+    return 2 * zoomControlHeight() + ImGui::CalcTextSize("250%").x + 2 * st.FramePadding.x + 2 * 4 * scale_;
+}
+
+void App::zoomControl(const char* id) {
+    const float k = scale_;
+    ImGui::PushID(id);
+    const float bh = zoomControlHeight();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, (bh - ImGui::GetFontSize()) / 2));
+    auto setZoom = [&](float z) {
+        // Steps of a tenth, landing on 100% on the way past it.
+        if ((state_.zoom < 1 && z > 1) || (state_.zoom > 1 && z < 1) || std::fabs(z - 1) < 0.03f) z = 1;
+        state_.zoom = std::clamp(z, kZoomMin, kZoomMax);
+    };
+    if (stepButton("##zout", false, state_.zoom > kZoomMin + 1e-3f, "Zoom out (Ctrl+-)")) setZoom(state_.zoom / 1.1f);
+    ImGui::SameLine(0, 4 * k);
+    char z[16];
+    std::snprintf(z, sizeof z, "%d%%##zoom", int(std::lround(state_.zoom * 100)));
+    const float tw = ImGui::CalcTextSize("250%").x + 2 * ImGui::GetStyle().FramePadding.x;
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    if (ImGui::Button(z, ImVec2(tw, ImGui::GetFrameHeight()))) state_.zoom = 1;
+    ImGui::PopStyleColor();
+    tooltip("The score's zoom: click for 100% (Ctrl+0)");
+    ImGui::SameLine(0, 4 * k);
+    if (stepButton("##zin", true, state_.zoom < kZoomMax - 1e-3f, "Zoom in (Ctrl+=)")) setZoom(state_.zoom * 1.1f);
+    ImGui::PopStyleVar();
+    ImGui::PopID();
+}
+
 bool App::iconButton(const char* id, Icon icon, bool active, const char* tip, bool enabled) {
     const Palette& p = PaletteOf(state_.theme);
     const float k = scale_, s = 32 * k, fade = ImGui::GetStyle().Alpha;
