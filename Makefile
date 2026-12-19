@@ -146,5 +146,36 @@ $(WEB_OUT)/%.o: %.c
 clean:
 	rm -rf $(OUT) $(WEB_OUT) build/web build/shredline build/tests build/dump build/resave build/render build/demo build/wem2wav build/midicheck build/demo.gp
 
-.PHONY: all test tools clean web fonts wembooks
+# The Android app (an APK in android/app/build/outputs/apk): SDL3 fetched
+# at a fixed release and checked, the assets gathered (the demo song as
+# for the browser: WEB_DEMO, WEB_DEMO_AS, WEB_DEMO_OPEN), then Gradle, from
+# the Gradle the wrapper last unpacked. ANDROID_BUILD=assembleRelease for
+# a signed release (with the key ~/.gradle/gradle.properties names).
+ANDROID_HOME ?= $(HOME)/android-sdk
+ANDROID_BUILD ?= assembleDebug
+GRADLE ?= $(lastword $(sort $(wildcard $(HOME)/.gradle/wrapper/dists/gradle-*/*/gradle-*/bin/gradle)))
+SDL_VERSION := 3.4.2
+SDL_URL := https://github.com/libsdl-org/SDL/releases/download/release-$(SDL_VERSION)/SDL3-$(SDL_VERSION).tar.gz
+SDL_SHA256 := ef39a2e3f9a8a78296c40da701967dd1b0d0d6e267e483863ce70f8a03b4050c
+SDLSRC := build/android/SDL3-$(SDL_VERSION)
+ANDROID_ASSETS := build/android/assets
+$(SDLSRC)/CMakeLists.txt:
+	@mkdir -p build/android
+	curl -sfL -o build/android/sdl.tar.gz.part $(SDL_URL)
+	echo "$(SDL_SHA256)  build/android/sdl.tar.gz.part" | sha256sum -c --quiet
+	tar -xzf build/android/sdl.tar.gz.part -C build/android
+	rm build/android/sdl.tar.gz.part
+	touch $@
+android-assets: $(HWFONT) $(WEMBOOKS) $(WEB_DEMO) build/webdemo.txt build/webdemo-open.txt
+	@rm -rf $(ANDROID_ASSETS) && mkdir -p $(ANDROID_ASSETS)/fonts $(ANDROID_ASSETS)/res $(ANDROID_ASSETS)/demo
+	cp res/sonivox.sf2 $(WEMBOOKS) $(ANDROID_ASSETS)/res/
+	cp $(FONTS)/DejaVuSans.ttf $(FONTS)/DejaVuSans-Bold.ttf $(HWFONT) $(ANDROID_ASSETS)/fonts/
+	cp "$(WEB_DEMO)" "$(ANDROID_ASSETS)/demo/$(WEB_DEMO_AS)"
+	echo '$(WEB_DEMO_AS)' > $(ANDROID_ASSETS)/res/demo-name.txt
+	cp build/webdemo-open.txt $(ANDROID_ASSETS)/res/demo-open.txt
+android: $(SDLSRC)/CMakeLists.txt android-assets
+	cd android && ANDROID_HOME=$(ANDROID_HOME) nice -n 19 $(GRADLE) --console=plain -q $(ANDROID_BUILD) \
+		-Psdl=$(abspath $(SDLSRC)) -Passets=$(abspath $(ANDROID_ASSETS))
+
+.PHONY: all test tools clean web fonts wembooks android android-assets
 -include $(shell find $(OUT) $(WEB_OUT) -name '*.d' 2>/dev/null)

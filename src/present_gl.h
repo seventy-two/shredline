@@ -6,12 +6,17 @@
 // add before blending is too small to hide an 8-bit step.
 //
 // OpenGL 3.0 on Linux (functions looked up through SDL), WebGL 2 in the
-// browser (called directly). Include it after the GL headers.
+// browser and OpenGL ES 3 on Android (called directly). Include it after
+// the GL headers.
 #pragma once
+
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#define FW_GLES 1
+#endif
 
 namespace fw {
 
-#ifdef __EMSCRIPTEN__
+#ifdef FW_GLES
 #define FW_GL_NEW(name, NAME) decltype(&gl##name)
 #else
 #define FW_GL_NEW(name, NAME) PFNGL##NAME##PROC
@@ -37,7 +42,7 @@ public:
     // null in the browser, where they're called directly).
     template <class Get>
     void Load(Get get) {
-#ifdef __EMSCRIPTEN__
+#ifdef FW_GLES
         (void)get;
 #define FW_GL_SET(name, NAME) name##_ = &gl##name;
 #else
@@ -119,7 +124,7 @@ private:
     }
 
     bool makeProgram() {
-#ifdef __EMSCRIPTEN__
+#ifdef FW_GLES
 #define FW_GL_HEAD "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
 #else
 #define FW_GL_HEAD "#version 130\n"

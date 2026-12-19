@@ -8,3 +8,9 @@ node_modules
 dist/
 /server/lyrics/lyrics
 /server/lyrics/shredline-lyrics
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
